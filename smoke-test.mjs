@@ -6,7 +6,10 @@
 //   node smoke-test.mjs patched-bundle.mjs      # 本番バンドルに同じ検査をかける（同等性の確認用）
 //
 // 確認項目: プライバシー判定 / 招待→ゲスト投稿→返信 / トークン失効 / MCPから招待できないこと /
-//           画像メタデータ除去 / ALTボタン表示 / ロゴ配信 / 主要ルート / 投稿上限 / インポート
+//           画像メタデータ除去（JPEG・GIF） / ALTボタン表示（カード・ライトボックス） / ロゴ配信 / 主要ルート /
+//           旧REST投稿API・/favicon.svg の廃止（404） / モバイルヘッダ / 「ごはん」タブ / 投稿上限 / インポート
+//           セキュリティ監査の修正（Batch 2, SECURITY-REVIEW.md）
+// ※ 2026-12-16 の変更（Batch 1・2）を検査する項目は、本番バンドル patched-bundle.mjs では失敗するのが正しい
 import { readFileSync } from "node:fs";
 import { Miniflare } from "miniflare";
 
@@ -43,6 +46,43 @@ function section(title) {
 const textBindings = Object.fromEntries(
   Object.entries({ ...wranglerConfig.vars, ADMIN_TOKEN, BLOCKED_TERMS }).map(([k, v]) => [k, { type: "text", value: String(v) }])
 );
+// 画像URL取得のモック（https://img.test/...）。どの URL が実際に取りにいかれたかを記録する
+const fetchedUrls = [];
+async function outbound(request) {
+  const url = new URL(request.url);
+  fetchedUrls.push(url.href);
+  const redirect = (to) => new Response(null, { status: 302, headers: { location: to } });
+  if (url.hostname !== "img.test") return new Response("unexpected host", { status: 599 });
+  switch (url.pathname) {
+    case "/ok.jpg":
+      return new Response(jpegWithMetadata(), { headers: { "content-type": "image/jpeg" } });
+    case "/to-ok":
+      return redirect("/ok.jpg");
+    case "/to-http":
+      return redirect("http://img.test/ok.jpg");
+    case "/to-private":
+      return redirect("https://10.0.0.1/ok.jpg");
+    case "/loop":
+      return redirect("/loop");
+    case "/huge": {
+      // content-length なしで 5MB を超えて流し続ける
+      let sent = 0;
+      const chunk = new Uint8Array(256 * 1024);
+      chunk.set([0xff, 0xd8, 0xff]);
+      return new Response(new ReadableStream({
+        pull(c) {
+          if (sent > 7 * 1024 * 1024) return c.close();
+          sent += chunk.length;
+          c.enqueue(chunk);
+        }
+      }), { headers: { "content-type": "image/jpeg" } });
+    }
+    case "/page.html":
+      return new Response("<html><body>not an image</body></html>", { headers: { "content-type": "image/jpeg" } });
+    default:
+      return new Response("not found", { status: 404 });
+  }
+}
 const mf = new Miniflare({
   workers: [
     {
@@ -58,7 +98,9 @@ const mf = new Miniflare({
           IMAGES_KV: { type: "kv", id: "smoke-kv" },
           ...textBindings
         }
-      }
+      },
+      // Worker からの外部 fetch（image_url の取得）はすべてここで受ける。ネットワークには出ない
+      dev: { outboundService: { type: "fetcher", handler: outbound } }
     }
   ]
 });
@@ -110,6 +152,104 @@ function jpegWithMetadata() {
   const sos = [0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, 0x12, 0x34, 0x56, 0xff, 0xd9];
   return Buffer.from([0xff, 0xd8, ...app0, ...app1, ...com, ...sos]);
 }
+// MPF（APP2）・ICC（APP2）・スキャン間の COM・EOI 後に追記された副画像（EXIF/GPS 付き）を持つ JPEG
+const MPF_SECRET = "MPF-MARKER-secondary-image-index";
+const ICC_MARKER = "ICC-KEEP-MARKER";
+const BETWEEN_SCANS_SECRET = "COM-BETWEEN-SCANS-MARKER";
+const TRAILER_GPS = "TRAILER-GPS-26.2124N-127.6809E";
+function jpegWithMpfAndTrailer() {
+  const ascii = (s) => [...Buffer.from(s, "latin1")];
+  const seg = (marker, payload) => [0xff, marker, ...u16(payload.length + 2), ...payload];
+  const app0 = seg(0xe0, ascii("JFIF\0\x01\x01\0\0\x01\0\x01\0\0"));
+  const icc = seg(0xe2, ascii("ICC_PROFILE\0\x01\x01" + ICC_MARKER));
+  const mpf = seg(0xe2, ascii("MPF\0" + MPF_SECRET));
+  const sos = [0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00];
+  // 圧縮データ: スタッフィング（FF00）と RST（FFD0）を含む
+  const scan1 = [0x12, 0xff, 0x00, 0x34, 0xff, 0xd0, 0x56];
+  const com = seg(0xfe, ascii(BETWEEN_SCANS_SECRET));
+  const scan2 = [0x78, 0x9a];
+  const secondary = [0xff, 0xd8, ...seg(0xe1, ascii("Exif\0\0MM\0*\0\0\0\x08\0\0" + TRAILER_GPS)), 0xff, 0xd9];
+  const primary = [0xff, 0xd8, ...app0, ...icc, ...mpf, ...sos, ...scan1, ...com, ...sos, ...scan2, 0xff, 0xd9];
+  const buf = Buffer.from([...primary, ...secondary]);
+  buf.expected = Buffer.from([0xff, 0xd8, ...app0, ...icc, ...sos, ...scan1, ...sos, ...scan2, 0xff, 0xd9]);
+  return buf;
+}
+// 1x1・2フレームのアニメ GIF（ループ無限・ディレイ 0.25 秒・透過・廃棄方法2）に、
+// コメント拡張 / XMP アプリ拡張 / プレーンテキスト拡張（＋直前のGCE）/ 終端後のゴミ を混ぜたもの
+const GIF_SECRET = "GIF-COMMENT-MARKER: shot at home 35.6895N";
+const GIF_XMP_SECRET = "GIF-XMP-MARKER SecretCam";
+const GIF_PLAIN_SECRET = "GIF-PLAINTEXT-MARKER";
+function subBlocks(bytes) {
+  const out = [];
+  for (let i = 0; i < bytes.length; i += 255) {
+    const part = bytes.slice(i, i + 255);
+    out.push(part.length, ...part);
+  }
+  return [...out, 0];
+}
+function gifWithMetadata() {
+  const ascii = (s) => [...Buffer.from(s, "latin1")];
+  const gce = [0x21, 0xf9, 0x04, 0x09, 25, 0x00, 0x01, 0x00];
+  const frame = (pixel) => [0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0x00, 0x02, 0x02, pixel ? 0x4c : 0x44, 0x01, 0x00];
+  const bytes = [
+    ...ascii("GIF89a"), 1, 0, 1, 0, 0x80, 0, 0, // 論理画面 1x1、GCT 2色
+    0, 0, 0, 255, 255, 255,
+    0x21, 0xff, 0x0b, ...ascii("NETSCAPE2.0"), 0x03, 0x01, 0x00, 0x00, 0x00, // ループ無限
+    0x21, 0xfe, ...subBlocks(ascii(GIF_SECRET)),
+    0x21, 0xff, 0x0b, ...ascii("XMP DataXMP"), ...subBlocks(ascii(GIF_XMP_SECRET)),
+    ...gce
+  ];
+  const firstImageAt = bytes.length;
+  bytes.push(
+    ...frame(0),
+    0x21, 0xf9, 0x04, 0x00, 10, 0x00, 0x00, 0x00, // プレーンテキスト用の GCE
+    0x21, 0x01, ...subBlocks([0, 0, 0, 0, 1, 0, 1, 0, 1, 1, 0, 1]).slice(0, -1), ...subBlocks(ascii(GIF_PLAIN_SECRET)),
+    ...gce, ...frame(1),
+    0x3b, ...ascii("TRAILING-JUNK")
+  );
+  const buf = Buffer.from(bytes);
+  buf.firstImageAt = firstImageAt;
+  return buf;
+}
+/** テスト側の GIF 読み取り（フレーム・各フレームの GCE・アプリ拡張・ループ回数） */
+function parseGif(b) {
+  const r = { ok: false, frames: [], gces: [], apps: [], loop: null, comments: 0 };
+  const skip = (i) => {
+    while (b[i] !== 0) {
+      if (i >= b.length) throw new Error("truncated");
+      i += 1 + b[i];
+    }
+    return i + 1;
+  };
+  try {
+    let i = 13 + (b[10] & 0x80 ? 3 * (1 << ((b[10] & 7) + 1)) : 0);
+    let gce = null;
+    while (i < b.length && b[i] !== 0x3b) {
+      if (b[i] === 0x2c) {
+        const lct = b[i + 9] & 0x80 ? 3 * (1 << ((b[i + 9] & 7) + 1)) : 0;
+        const end = skip(i + 10 + lct + 1);
+        r.frames.push(b.subarray(i, end));
+        if (gce) r.gces.push(gce);
+        gce = null;
+        i = end;
+      } else if (b[i] === 0x21) {
+        const label = b[i + 1];
+        const end = skip(i + 2);
+        if (label === 0xf9) gce = b.subarray(i, end);
+        if (label === 0x01) gce = null;
+        if (label === 0xfe) r.comments++;
+        if (label === 0xff) {
+          const id = b.subarray(i + 3, i + 14).toString("latin1");
+          r.apps.push(id);
+          if (id === "NETSCAPE2.0") r.loop = b[i + 16] | (b[i + 17] << 8);
+        }
+        i = end;
+      } else throw new Error("bad block");
+    }
+    r.ok = b[i] === 0x3b;
+  } catch {}
+  return r;
+}
 
 try {
   console.log(`bundle: ${bundlePath}`);
@@ -135,8 +275,7 @@ try {
     ["/admin.js", "text/javascript"],
     ["/about", "text/html"],
     ["/feed.xml", "application/atom+xml"],
-    ["/robots.txt", "text/plain"],
-    ["/favicon.svg", "image/svg+xml"]
+    ["/robots.txt", "text/plain"]
   ]) {
     const res = await req(path);
     check(`${path} → 200 ${type}`, res.status === 200 && (res.headers.get("content-type") ?? "").startsWith(type), `${res.status} ${res.headers.get("content-type")}`);
@@ -156,6 +295,9 @@ try {
   }
   const robots = await (await req("/robots.txt")).text();
   check("ALLOW_INDEXING=false なら robots.txt は全拒否", robots.includes("Disallow: /\n"));
+  const favSvg = await req("/favicon.svg");
+  check("/favicon.svg は廃止 → 404", favSvg.status === 404 && !(favSvg.headers.get("content-type") ?? "").includes("svg"), `${favSvg.status} ${favSvg.headers.get("content-type")}`);
+  await favSvg.arrayBuffer();
   const notFound = await req("/nope");
   check("未知のパス → 404 HTML", notFound.status === 404 && (await notFound.text()).includes("見つかりません"));
 
@@ -269,6 +411,27 @@ try {
   check("ほみゅのアバターは base64 data URI 埋め込み", homyuPage.includes('src="data:image/webp;base64,'));
   const tl = await (await req("/api/timeline?limit=5")).json();
   check("/api/timeline", Array.isArray(tl.posts) && tl.posts.length > 0);
+  const apiPost = await req(`/api/posts/${g1.out.post.id}`);
+  check("読み取りAPI /api/posts/:id は残っている", apiPost.status === 200 && (await apiPost.json()).post?.id === g1.out.post.id);
+  const apiUser = await req("/api/users/homyu");
+  check("読み取りAPI /api/users/:handle は残っている", apiUser.status === 200 && (await apiUser.json()).user?.handle === "homyu");
+
+  section("旧 REST 投稿API は廃止（404）");
+  const countBefore = (await db.prepare("SELECT COUNT(*) AS n FROM posts").first()).n;
+  const guestAuth = { authorization: `Bearer ${GUEST}`, "content-type": "application/json" };
+  for (const [method, path, body] of [
+    ["POST", "/api/posts", JSON.stringify({ text: "REST から投稿" })],
+    ["DELETE", `/api/posts/${g1.out.post.id}`],
+    ["POST", `/api/posts/${reply.out.post.id}/like`],
+    ["DELETE", `/api/posts/${reply.out.post.id}/like`],
+    ["OPTIONS", "/api/posts"]
+  ]) {
+    const r = await req(path, { method, headers: guestAuth, body });
+    const data = await r.json().catch(() => null);
+    check(`${method} ${path.replace(/\d+/g, ":id")} → 404`, r.status === 404 && data?.error?.code === "not_found", `${r.status} ${JSON.stringify(data)}`);
+  }
+  check("REST 経由では投稿も削除もされない", (await db.prepare("SELECT COUNT(*) AS n FROM posts").first()).n === countBefore &&
+    (await db.prepare("SELECT deleted_at FROM posts WHERE id = ?").bind(g1.out.post.id).first()).deleted_at === null);
 
   section("投稿上限");
   await admin("PATCH", `/accounts/${invite.data.account_id}`, { daily_limit: 3 });
@@ -305,6 +468,26 @@ try {
   check("5MB 超の画像は拒否", big.isError && big.text.includes("5MB"));
   const noAlt = await tool(OWNER, "create_post", { text: "alt なし", kind: "outing", place_name: "スモーク公園", image_base64: jpeg.toString("base64") });
 
+  section("GIF のメタデータ除去（アニメーション・ループ・透過は維持）");
+  const gif = gifWithMetadata();
+  const gifIn = parseGif(gif);
+  check("（前提）テスト GIF にコメント・XMP・プレーンテキストが入っている", gif.includes(GIF_SECRET) && gif.includes(GIF_XMP_SECRET) && gif.includes(GIF_PLAIN_SECRET) && gifIn.frames.length === 2);
+  const gifPost = await tool(OWNER, "create_post", { text: "うごく", kind: "murmur", image_base64: gif.toString("base64"), image_alt: "ほみゅが手をふるアニメ" });
+  check("GIF つき投稿", gifPost.isError === false && /\/img\/\d{4}\/\d{2}\/[\w-]+\.gif$/.test(gifPost.out.post.image_url), gifPost.text.slice(0, 200));
+  const gifRes = await req(new URL(gifPost.out.post.image_url).pathname);
+  const gifOut = Buffer.from(await gifRes.arrayBuffer());
+  const g = parseGif(gifOut);
+  check("/img/<key> 配信（image/gif）", gifRes.status === 200 && gifRes.headers.get("content-type") === "image/gif");
+  check("GIF コメント拡張のマーカーが消えている", !gifOut.includes(GIF_SECRET));
+  check("XMP アプリ拡張・プレーンテキスト拡張も消えている", !gifOut.includes(GIF_XMP_SECRET) && !gifOut.includes("XMP DataXMP") && !gifOut.includes(GIF_PLAIN_SECRET));
+  check("GIF ヘッダ・論理画面・グローバルカラーテーブルは同じ", gifOut.subarray(0, 6).toString("latin1") === "GIF89a" && gifOut.subarray(0, 13 + 6).equals(gif.subarray(0, 13 + 6)));
+  check("フレーム2枚と画像データがそのまま残る", g.ok && g.frames.length === 2 && g.frames.every((f, i) => f.equals(gifIn.frames[i])));
+  check("ディレイ・透過（グラフィック制御拡張）が各フレームに残る", g.gces.length === 2 && g.gces.every((x, i) => x.equals(gifIn.gces[i])) && g.gces[0][3] === 0x09 && g.gces[0][4] === 25 && g.gces[0][6] === 1);
+  check("ループ回数（NETSCAPE2.0）が残る", g.apps.length === 1 && g.apps[0] === "NETSCAPE2.0" && g.loop === 0);
+  check("終端 0x3B で終わり、終端後のデータも消える", gifOut[gifOut.length - 1] === 0x3b && !gifOut.includes("TRAILING-JUNK"));
+  const brokenGif = await tool(OWNER, "create_post", { text: "こわれGIF", image_base64: gif.subarray(0, gif.firstImageAt + 5).toString("base64") });
+  check("壊れた GIF は保存せず分かりやすいエラー", brokenGif.isError && brokenGif.text.includes("GIF") && brokenGif.text.includes("メタデータを安全に除去できません"), brokenGif.text.slice(0, 200));
+
   const home = await (await req("/")).text();
   const cardOf = (html, id) => {
     const s = html.indexOf(`id="p${id}"`);
@@ -328,10 +511,29 @@ try {
   check("head に apple-touch-icon", home.includes('<link rel="apple-touch-icon" href="/logo.png">'));
   check("サイドバーのブランド名横に 32px ロゴ", /<div class="brand-name"><a href="\/"><img src="\/logo.png" alt="" width="32" height="32"[^>]*>ほみゅったー<\/a><\/div>/.test(home));
   check("PC サイドバーとモバイル下部タブバー", home.includes('<aside class="side">') && home.includes('<nav class="tabbar">'));
-  check("タブ: すべて／ランチ／おでかけ／つぶやき", /<nav class="tabs"><a href="\/" class="on" aria-current="page">すべて<\/a><a href="\/\?kind=lunch">ランチ<\/a><a href="\/\?kind=outing">おでかけ<\/a><a href="\/\?kind=murmur">つぶやき<\/a><\/nav>/.test(home));
+  check("タブ: すべて／ごはん／おでかけ／つぶやき（kind=lunch の URL は不変）", /<nav class="tabs"><a href="\/" class="on" aria-current="page">すべて<\/a><a href="\/\?kind=lunch">ごはん<\/a><a href="\/\?kind=outing">おでかけ<\/a><a href="\/\?kind=murmur">つぶやき<\/a><\/nav>/.test(home));
   check("noindex（ALLOW_INDEXING=false）", home.includes('<meta name="robots" content="noindex,nofollow">'));
   const lunchTab = await (await req("/?kind=lunch")).text();
-  check("ランチタブはランチだけ", lunchTab.includes("スモーク食堂") && !lunchTab.includes("スモーク公園") && lunchTab.includes('<a href="/?kind=lunch" class="on" aria-current="page">'));
+  check("ごはんタブ（?kind=lunch）は lunch だけ", lunchTab.includes("スモーク食堂") && !lunchTab.includes("スモーク公園") && lunchTab.includes('<a href="/?kind=lunch" class="on" aria-current="page">ごはん</a>'));
+  const aboutHtml = await (await req("/about")).text();
+  for (const [label, page] of [["/", home], ["/?kind=lunch", lunchTab], ["/about", aboutHtml], ["/u/homyu", homyuPage]]) {
+    check(`${label}: UI ラベルに「ランチ」が残っていない`, !page.replace(/<article[\s\S]*?<\/article>/g, "").includes("ランチ"));
+  }
+  check("/about の投稿の種類は「ごはん」", aboutHtml.includes("<b>ごはん</b>"));
+  const lunchApi = await (await req("/api/timeline?kind=lunch")).json();
+  check("kind の値は 'lunch' のまま", lunchApi.posts.length > 0 && lunchApi.posts.every((p) => p.kind === "lunch"));
+  check("モバイルヘッダ（32px ロゴ＋サイト名、/ へのリンク）", /<div class="mhead"><a href="\/"><img src="\/logo.png" alt="" width="32" height="32">ほみゅったー<\/a><\/div>\s*<header class="top">/.test(home));
+  for (const path of [`/p/${withAlt.out.post.id}`, "/u/homyu", "/about", "/nope"]) {
+    const h = await (await req(path)).text();
+    check(`${path}: モバイルヘッダあり`, h.includes('<div class="mhead">') && h.indexOf('class="mhead"') < h.indexOf('<header class="top">'));
+  }
+  check("style.css: モバイルヘッダは 820px 以下だけ表示・safe-area 対応・角丸ロゴ・sticky なし", css.includes(".mhead{display:none}") &&
+    /@media \(max-width:820px\)\{[^@]*\.mhead\{display:flex[^}]*safe-area-inset-top/.test(css) &&
+    /\.mhead img\{[^}]*width:32px;height:32px;border-radius:8px/.test(css) && !/\.mhead\{[^}]*position:/.test(css) && css.includes(".top{position:sticky;top:0"));
+  check("style.css: ダークモード対応（色はテーマ変数）", /\.mhead\{display:flex[^}]*background:var\(--card\)[^}]*border-bottom:1px solid var\(--line\)/.test(css) && /\.mhead a\{[^}]*color:var\(--fg\)/.test(css));
+  check("app.js: ライトボックスにも ALT ボタン（alt があるときだけ）", /var altText = [^;]*getAttribute\('alt'\)[^;]*;\s*if\(altText\)\{[\s\S]*?lab\.className = 'altbtn';[\s\S]*?setAttribute\('aria-expanded', 'false'\)[\s\S]*?setAttribute\('aria-label', '画像の説明を表示'\)[\s\S]*?lap\.className = 'altpanel'; lap\.hidden = true;[\s\S]*?lap\.textContent = altText;[\s\S]*?imgWrap\.appendChild\(lab\); imgWrap\.appendChild\(lap\);/.test(appJs));
+  check("app.js: ライトボックスは画像の外側(.lb-img 自身)のタップでだけ閉じる", appJs.includes("if(ev.target === imgWrap) closeLb(ov, btn);"));
+  check("style.css: ライトボックスの ALT は既存の .altbtn/.altpanel を流用", css.includes(".lb-img{flex:1;min-width:0;display:grid;place-items:center;position:relative}") && css.includes(".lb-img .altpanel{"));
   const homeRes = await req("/");
   check("セキュリティヘッダ（CSP 等）", (homeRes.headers.get("content-security-policy") ?? "").includes("default-src 'none'") && homeRes.headers.get("x-robots-tag") === "noindex, nofollow");
   await homeRes.arrayBuffer();
@@ -349,14 +551,194 @@ try {
   const tooMany = await admin("POST", "/import", { posts: Array.from({ length: 201 }, () => ({ text: "x" })) });
   check("インポートは最大200件", tooMany.status === 400);
 
+  // ================= Batch 2（セキュリティ監査, SECURITY-REVIEW.md）=================
+  section("監査: 個人情報判定のすり抜け対策");
+  const bypass = [
+    ["ゼロ幅スペース入りの電話番号", "電話 090​1234​5678 まで"],
+    ["ゼロ幅スペース入りのメール", "連絡 homyu​.test@exa​mple.com"],
+    ["@ の前後に空白", "メール homyu @ example.com"],
+    ["(at) 表記のメール", "メールは homyu (at) example.com へ"],
+    ["［at］全角かっこのメール", "homyu［at］example.com"],
+    ["ドット区切りの電話番号", "tel 090.1234.5678"],
+    ["方向制御文字入りの電話番号", "090‭-1234-‬5678"],
+    ["ソフトハイフン入りの NG ワード", "ひみつ­のことば"],
+    ["郵便番号（ハイフンなし・ラベルつき）", "郵便番号1500002 のあたり"]
+  ];
+  for (const [label, text] of bypass) {
+    const r = await tool(OWNER, "create_post", { text });
+    check(`拒否: ${label}`, r.isError === true && r.text.includes("個人情報を含む投稿はできません"), r.text.slice(0, 120));
+  }
+  const okMention = await tool(OWNER, "create_post", { text: "ありがとう @piyo_muse ！ 12.5℃ で 2026.12.15 のごはん" });
+  check("@handle の言及・小数・日付は誤検知しない", okMention.isError === false, okMention.text.slice(0, 120));
+  const ngPlaceUrl = await tool(OWNER, "create_post", { text: "お店", place_url: "https://example.com/?contact=someone%40example.com" });
+  check("place_url に入ったメールアドレスも拒否", ngPlaceUrl.isError && ngPlaceUrl.text.includes("place_url"), ngPlaceUrl.text.slice(0, 120));
+  const okPlaceUrl = await tool(OWNER, "create_post", { text: "お店", kind: "lunch", place_url: "https://www.google.com/maps/place/@26.2124,127.6809,17z/data=!3m1!4b1" });
+  check("地図URL（@座標・長い数字）は誤検知しない", okPlaceUrl.isError === false, okPlaceUrl.text.slice(0, 160));
+  const replyNg = await tool(OWNER, "create_post", { text: "返信だよ 090​1234​5678", reply_to: g1.out.post.id });
+  check("返信も同じ判定を通る", replyNg.isError && replyNg.text.includes("個人情報"));
+  const handlePhone = await tool(OWNER, "update_profile", { handle: "09012345678" });
+  check("電話番号のような handle は拒否", handlePhone.isError && handlePhone.text.includes("handle"), handlePhone.text.slice(0, 120));
+  const handleCase = await tool(OWNER, "update_profile", { handle: "PIYO_MUSE" });
+  check("大文字小文字だけ違う既存 handle は使えない（なりすまし防止）", handleCase.isError && handleCase.text.includes("すでに使われています"), handleCase.text.slice(0, 120));
+  const inviteCase = await admin("POST", "/invites", { handle: "Homyu" });
+  check("招待でも大文字小文字違いの handle は 409", inviteCase.status === 409);
+
+  section("監査: 投稿上限の同時実行（レース）");
+  const inv2 = await admin("POST", "/invites", { display_name: "上限テスト2", label: "race" });
+  const G2 = inv2.data.token;
+  await admin("PATCH", `/accounts/${inv2.data.account_id}`, { daily_limit: 3 });
+  const batchBody = Array.from({ length: 6 }, (_, k) => ({ jsonrpc: "2.0", id: 1000 + k, method: "tools/call", params: { name: "create_post", arguments: { text: `バッチ ${k}` } } }));
+  const batchRes = await req("/mcp", { method: "POST", headers: { authorization: `Bearer ${G2}`, "content-type": "application/json" }, body: JSON.stringify(batchBody) });
+  const batchOut = await batchRes.json();
+  const batchOk = batchOut.filter((r) => r.result && r.result.isError === false).length;
+  check("JSON-RPC バッチ6件でも上限3件を超えない", batchOk === 3 && batchOut.length === 6, `ok=${batchOk}`);
+  const inv3 = await admin("POST", "/invites", { display_name: "上限テスト3", label: "race" });
+  await admin("PATCH", `/accounts/${inv3.data.account_id}`, { daily_limit: 3 });
+  const parallel = await Promise.all(Array.from({ length: 8 }, (_, k) => tool(inv3.data.token, "create_post", { text: `同時 ${k}` })));
+  const stored3 = (await db.prepare("SELECT COUNT(*) AS n FROM posts WHERE account_id = ?").bind(inv3.data.account_id).first()).n;
+  check("同時に8リクエストでも保存は上限3件まで", stored3 === 3 && parallel.filter((r) => r.isError === false).length === 3, `stored=${stored3}`);
+  check("上限で弾かれた分は上限メッセージ", parallel.filter((r) => r.isError).every((r) => r.text.includes("今日の投稿上限（3件）")));
+  const bigBatch = await req("/mcp", { method: "POST", headers: { authorization: `Bearer ${OWNER}`, "content-type": "application/json" }, body: JSON.stringify(Array.from({ length: 51 }, (_, k) => ({ jsonrpc: "2.0", id: k, method: "ping" }))) });
+  check("51件以上のバッチは 400", bigBatch.status === 400 && (await bigBatch.json()).error?.message.includes("50"));
+  const smallBatch = await req("/mcp", { method: "POST", headers: { authorization: `Bearer ${OWNER}`, "content-type": "application/json" }, body: JSON.stringify([{ jsonrpc: "2.0", id: 1, method: "ping" }, { jsonrpc: "2.0", id: 2, method: "ping" }]) });
+  const smallOut = await smallBatch.json();
+  check("通常のバッチは今までどおり（順序も保持）", smallBatch.status === 200 && smallOut.length === 2 && smallOut[0].id === 1 && smallOut[1].id === 2);
+
+  section("監査: MCP の本文サイズ（content-length なし）");
+  let streamed = 0;
+  const bigStream = new ReadableStream({
+    pull(c) {
+      if (streamed > 9 * 1024 * 1024) return c.close();
+      streamed += 1024 * 1024;
+      c.enqueue(new Uint8Array(1024 * 1024).fill(0x20));
+    }
+  });
+  const chunked = await req("/mcp", { method: "POST", headers: { authorization: `Bearer ${OWNER}`, "content-type": "application/json" }, body: bigStream, duplex: "half" });
+  check("chunked で 8MB を超える本文は 413", chunked.status === 413, String(chunked.status));
+  await chunked.arrayBuffer();
+  const unauth401 = await req("/mcp", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+  check("MCP の 401 応答も no-store", unauth401.status === 401 && unauth401.headers.get("cache-control") === "no-store");
+  await unauth401.arrayBuffer();
+  const badKindTl = await tool(OWNER, "get_timeline", { kind: { evil: 1 } });
+  check("get_timeline の不正な kind は分かりやすいエラー", badKindTl.isError && badKindTl.text.includes("kind"), badKindTl.text.slice(0, 120));
+
+  section("監査: JPEG の MPF・EOI 後データ・スキャン間 COM の除去");
+  const mpfJpeg = jpegWithMpfAndTrailer();
+  check("（前提）テスト JPEG に MPF・副画像の GPS・スキャン間 COM がある", mpfJpeg.includes(MPF_SECRET) && mpfJpeg.includes(TRAILER_GPS) && mpfJpeg.includes(BETWEEN_SCANS_SECRET));
+  const mpfPost = await tool(OWNER, "create_post", { text: "MPF", image_base64: mpfJpeg.toString("base64") });
+  const mpfOut = mpfPost.isError ? Buffer.alloc(0) : Buffer.from(await (await req(new URL(mpfPost.out.post.image_url).pathname)).arrayBuffer());
+  check("MPF（APP2）と EOI 後の副画像（GPS）が消える", mpfOut.length > 0 && !mpfOut.includes(MPF_SECRET) && !mpfOut.includes(TRAILER_GPS) && !mpfOut.includes("Exif"), mpfPost.text.slice(0, 120));
+  check("スキャンの間にある COM も消える", mpfOut.length > 0 && !mpfOut.includes(BETWEEN_SCANS_SECRET));
+  check("ICC プロファイル（APP2 ICC_PROFILE）と圧縮データはそのまま残り、EOI で終わる", mpfOut.equals(mpfJpeg.expected), mpfOut.toString("hex").slice(0, 200));
+
+  section("監査: image_url の取得（リダイレクト・宛先・サイズ・中身）");
+  const urlOk = await tool(OWNER, "create_post", { text: "URL画像", image_url: "https://img.test/to-ok" });
+  check("https の相対リダイレクトは追える（メタデータは除去）", urlOk.isError === false && urlOk.out.post.image_url.endsWith(".jpg"), urlOk.text.slice(0, 160));
+  if (!urlOk.isError) {
+    const b = Buffer.from(await (await req(new URL(urlOk.out.post.image_url).pathname)).arrayBuffer());
+    check("URL 取得画像の EXIF も除去", !b.includes(SECRET_GPS) && !b.includes(SECRET_COMMENT));
+  }
+  for (const [label, url, expect] of [
+    ["https → http へのリダイレクトは拒否", "https://img.test/to-http", "取りにいけません"],
+    ["プライベート IP へのリダイレクトは拒否", "https://img.test/to-private", "取りにいけません"],
+    ["IP リテラル（127.0.0.1）は拒否", "https://127.0.0.1/ok.jpg", "取りにいけません"],
+    ["IP リテラル（169.254.169.254）は拒否", "https://169.254.169.254/latest/meta-data", "取りにいけません"],
+    ["localhost は拒否", "https://localhost/ok.jpg", "取りにいけません"],
+    ["認証情報つき URL は拒否", "https://user:pass@img.test/ok.jpg", "取りにいけません"],
+    ["リダイレクトの無限ループは打ち切り", "https://img.test/loop", "リダイレクトが多すぎます"],
+    ["content-length なしで 5MB 超は打ち切り", "https://img.test/huge", "5MB"],
+    ["画像でない中身（content-type が image でも）は拒否", "https://img.test/page.html", "JPEG / PNG / WebP / GIF"]
+  ]) {
+    const r = await tool(OWNER, "create_post", { text: "x", image_url: url });
+    check(label, r.isError && r.text.includes(expect), r.text.slice(0, 160));
+  }
+  check("拒否した宛先には一度もアクセスしていない", !fetchedUrls.some((u) => /^http:|10\.0\.0\.1|127\.0\.0\.1|169\.254|localhost|user:pass/.test(u)), fetchedUrls.join(" "));
+  check("ループは 3 回までしか追わない", fetchedUrls.filter((u) => u.endsWith("/loop")).length === 4, String(fetchedUrls.filter((u) => u.endsWith("/loop")).length));
+
+  section("監査: レスポンスヘッダ");
+  const invHeaders = await req("/admin/api/invites", { method: "POST", headers: { authorization: `Bearer ${ADMIN_TOKEN}`, "content-type": "application/json" }, body: JSON.stringify({ label: "headers" }) });
+  check("管理API（招待＝トークンを含む応答）は no-store", invHeaders.status === 201 && invHeaders.headers.get("cache-control") === "no-store");
+  await invHeaders.arrayBuffer();
+  const adm401 = await req("/admin/api/accounts");
+  check("管理API の 401 も no-store", adm401.status === 401 && adm401.headers.get("cache-control") === "no-store");
+  await adm401.arrayBuffer();
+  for (const path of ["/api/timeline", "/admin.js", "/style.css", "/app.js", "/feed.xml", "/api/posts/999999"]) {
+    const r = await req(path);
+    check(`${path}: x-content-type-options: nosniff`, r.headers.get("x-content-type-options") === "nosniff");
+    await r.arrayBuffer();
+  }
+  const badImg = await req("/img/%E0%A4%A");
+  check("/img/ の不正なエスケープは 500 ではなく 404", badImg.status === 404, String(badImg.status));
+  await badImg.arrayBuffer();
+  const imgHead = await req(new URL(withAlt.out.post.image_url).pathname);
+  check("/img/<key> に CSP sandbox", (imgHead.headers.get("content-security-policy") ?? "").includes("sandbox"));
+  await imgHead.arrayBuffer();
+  await db.prepare("UPDATE posts SET place_url = 'javascript:alert(1)' WHERE id = ?").bind(withAlt.out.post.id).run();
+  const jsLink = await (await req(`/p/${withAlt.out.post.id}`)).text();
+  check("DB に http(s) 以外の place_url があってもリンクにしない", !jsLink.includes("javascript:"));
+  await db.prepare("UPDATE posts SET place_url = 'https://example.com/shop' WHERE id = ?").bind(withAlt.out.post.id).run();
+
+  section("管理画面: ゲスト招待UI（Batch 3）");
+  {
+    const pageRes = await req("/admin");
+    const page = await pageRes.text();
+    check("/admin は no-store", (pageRes.headers.get("cache-control") ?? "") === "no-store");
+    check("/admin に「ゲスト招待トークンを発行」フォーム", page.includes("ゲスト招待トークンを発行") && page.includes('id="invite-form"') && page.includes('data-admin="invite"'));
+    check("/admin に招待パラメータ（表示名・handle・アイコン・メモ）", ["inv-name", "inv-handle", "inv-avatar", "inv-label"].every((id) => page.includes(`id="${id}"`)));
+    check("/admin に発行結果の読み取り専用欄とコピーボタン", /id="iss-token"[^>]*readonly/.test(page) && /<textarea id="iss-tpl"[^>]*readonly/.test(page) && page.includes('data-copy="iss-token"') && page.includes('data-copy="iss-tpl"'));
+    check("/admin にトークンが再利用型・期限なし・一度だけ表示であることの説明", page.includes("使い捨てではありません") && page.includes("有効期限もありません") && page.includes("一度だけ"));
+    check("/admin にアカウント一覧と投稿削除の欄", page.includes('id="list"') && page.includes('id="del-form"'));
+    check("/admin に外部リソースなし（http(s):// の src/href なし）・インラインスクリプトなし", !/(src|href)="https?:/i.test(page) && !/<script(?![^>]*\bsrc=)[^>]*>/i.test(page) && !/\son[a-z]+="/i.test(page));
+    check("/admin にトークンらしき文字列が埋め込まれていない", !/hmy_[A-Za-z0-9_-]{16,}/.test(page));
+    check("/admin はダークモード対応のテーマ変数とスタイルを使う", page.includes("/style.css?v=4") && page.includes("var(--card)") && !page.includes("var(--accent)"));
+    const js = await (await req("/admin.js")).text();
+    let parses = true;
+    try { new Function(js); } catch (e) { parses = String(e); }
+    check("/admin.js が JavaScript として構文解析できる", parses === true, String(parses));
+    check("/admin.js: クリップボード（navigator.clipboard ＋ execCommand フォールバック）", js.includes("navigator.clipboard") && js.includes('execCommand("copy")'));
+    check("/admin.js: 失効・停止・削除の前に confirm", (js.match(/confirm\(/g) ?? []).length >= 4);
+    check("/admin.js: 招待文に MCP・個人情報・現場にいない旨", js.includes("Streamable HTTP") && js.includes("個人情報") && js.includes("現場に一緒にいた"));
+    check("/admin.js: 管理APIだけを使い、トークンを埋め込まない", !/fetch\("\/(?!admin\/api)/.test(js) && !/hmy_[A-Za-z0-9_-]{16,}/.test(js));
+
+    const lst = await admin("GET", "/accounts");
+    const d = lst.data.defaults ?? {};
+    check("GET /accounts に defaults（サイト名・URL・既定の上限）", lst.status === 200 && d.site_name === wranglerConfig.vars.SITE_NAME && d.site_url === `${ORIGIN}/` && d.mcp_url === `${ORIGIN}/mcp` &&
+      d.guest_daily_limit === Number(wranglerConfig.vars.GUEST_DAILY_LIMIT) && d.owner_daily_limit === Number(wranglerConfig.vars.OWNER_DAILY_LIMIT), JSON.stringify(d));
+    check("GET /accounts にシークレットが含まれない", !JSON.stringify(lst.data).includes(ADMIN_TOKEN) && !JSON.stringify(lst.data).includes("forbiddenword"));
+    check("GET /accounts の各トークンは token_hint（4文字）だけ", lst.data.tokens.length > 0 && lst.data.tokens.every((t) => !("token" in t) && !("token_hash" in t) && String(t.token_hint).length === 4));
+    const defUnauth = await req("/admin/api/accounts", { headers: { authorization: `Bearer ${OWNER}` } });
+    check("接続トークン（オーナー）では管理API → 401", defUnauth.status === 401);
+    await defUnauth.arrayBuffer();
+
+    // UI が送る形（表示名・handle・アイコン・メモ）で招待 → 一覧に反映
+    const ui = await admin("POST", "/invites", { display_name: "UIゲスト", handle: "ui_guest", avatar: "🦊", label: "UIテスト" });
+    check("招待: handle・アイコン・メモの指定が反映される", ui.status === 201 && ui.data.handle === "ui_guest" && ui.data.mcp_url === `${ORIGIN}/mcp`);
+    const after = await admin("GET", "/accounts");
+    const uiAcc = after.data.accounts.find((a) => a.id === ui.data.account_id);
+    const uiTok = after.data.tokens.find((t) => t.account_id === ui.data.account_id);
+    check("一覧: 新しいゲスト（表示名・role・停止状態・作成日時）", uiAcc && uiAcc.display_name === "UIゲスト" && uiAcc.avatar === "🦊" && uiAcc.role === "guest" && uiAcc.disabled === 0 && typeof uiAcc.created_at === "number");
+    check("一覧: 新しいトークン（メモ・末尾4文字のみ）", uiTok && uiTok.label === "UIテスト" && uiTok.token_hint === ui.data.token.slice(-4) && !JSON.stringify(after.data).includes(ui.data.token));
+    const badHandle = await admin("POST", "/invites", { handle: "bad handle!" });
+    check("招待: 不正な handle → 400", badHandle.status === 400 && badHandle.data.error?.code === "invalid_handle");
+    check("招待トークンは再利用できる（2回続けて使える）", (await mcpRaw(ui.data.token, "ping", {})).status === 200 && (await mcpRaw(ui.data.token, "ping", {})).status === 200);
+    await admin("PATCH", `/accounts/${ui.data.account_id}`, { disabled: true });
+    check("停止: ゲストのトークンで MCP → 401", (await mcpRaw(ui.data.token, "ping", {})).status === 401);
+    await admin("PATCH", `/accounts/${ui.data.account_id}`, { disabled: false });
+    check("再開: もう一度使える", (await mcpRaw(ui.data.token, "ping", {})).status === 200);
+    const extra = await admin("POST", `/accounts/${ui.data.account_id}/tokens`, { label: "再発行" });
+    await admin("POST", `/tokens/${uiTok.id}/revoke`);
+    check("追加発行＋古いトークンの失効: 古い方だけ使えなくなる", extra.status === 201 && (await mcpRaw(ui.data.token, "ping", {})).status === 401 && (await mcpRaw(extra.data.token, "ping", {})).status === 200);
+    const lim = await admin("PATCH", `/accounts/${ui.data.account_id}`, { daily_limit: 5 });
+    const limList = await admin("GET", "/accounts");
+    check("上限の個別設定が一覧に出る", lim.status === 200 && limList.data.accounts.find((a) => a.id === ui.data.account_id)?.daily_limit === 5);
+  }
+
   section("トークン失効");
   const tokRow = await db.prepare("SELECT id FROM tokens WHERE account_id = ?").bind(invite.data.account_id).first();
   const rv = await admin("POST", `/tokens/${tokRow.id}/revoke`);
   check("失効 API", rv.status === 200);
   const afterRevoke = await mcpRaw(GUEST, "tools/list", {});
   check("失効したトークンでは MCP が 401", afterRevoke.status === 401);
-  const apiAfterRevoke = await req("/api/posts", { method: "POST", headers: { authorization: `Bearer ${GUEST}`, "content-type": "application/json" }, body: JSON.stringify({ text: "x" }) });
-  check("失効したトークンでは投稿API も 401", apiAfterRevoke.status === 401);
   const ownerStill = await mcpRaw(OWNER, "tools/list", {});
   check("他のトークンは有効なまま", ownerStill.status === 200);
   const disable = await admin("PATCH", `/accounts/${owner.id}`, { disabled: true });

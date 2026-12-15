@@ -1,4 +1,4 @@
-import type { Account, Env } from "./types";
+import { POST_KINDS, type Account, type Env } from "./types";
 import { accountForToken, bearerToken } from "./auth";
 import {
   createPost,
@@ -104,10 +104,13 @@ const TOOLS: Tool[] = [
     },
     annotations: { readOnlyHint: true },
     run: async (a, { env, origin }) => {
+      const kind = a.kind ?? null;
+      if (kind !== null && kind !== "" && kind !== "guest" && !POST_KINDS.includes(kind))
+        throw new HttpError(400, "invalid_kind", `kind は ${POST_KINDS.join(" / ")} / guest のどれかです`);
       const rows = await listPosts(env, {
         limit: clampInt(a.limit, 1, 50, 20),
         before: a.before_id ? clampInt(a.before_id, 1, Number.MAX_SAFE_INTEGER, 0) : null,
-        kind: a.kind ?? null,
+        kind: kind || null,
         handle: typeof a.handle === "string" ? a.handle.replace(/^@/, "") : null
       });
       return { posts: rows.map((r) => toView(r, origin)), next_before_id: rows.length ? rows[rows.length - 1].id : null };
@@ -213,6 +216,31 @@ const TOOLS: Tool[] = [
     }
   }
 ];
+const MAX_BATCH = 50;
+/** 本文を最大 max バイトまで読む。超えたら null（残りは読まずに打ち切る） */
+async function readBodyLimited(request: Request, max: number): Promise<string | null> {
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const parts: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > max) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    parts.push(value);
+  }
+  const buf = new Uint8Array(total);
+  let o = 0;
+  for (const p of parts) {
+    buf.set(p, o);
+    o += p.byteLength;
+  }
+  return new TextDecoder().decode(buf);
+}
 const rpcResult = (id: RpcMessage["id"], result: unknown) => ({ jsonrpc: "2.0", id, result });
 const rpcError = (id: RpcMessage["id"], code: number, message: string) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
 async function handleMessage(msg: RpcMessage, c: ToolContext): Promise<object | null> {
@@ -260,31 +288,40 @@ async function handleMessage(msg: RpcMessage, c: ToolContext): Promise<object | 
   }
 }
 export async function handleMcp(request: Request, env: Env, ctx: ExecutionContext, pathToken: string | null): Promise<Response> {
+  // MCP の応答はすべてキャッシュさせない（/mcp/<token> 形式の URL を中間キャッシュに残さないためにも）
+  const headers = { ...CORS, "cache-control": "no-store", "referrer-policy": "no-referrer" };
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   if (request.method !== "POST") {
-    return new Response("Method Not Allowed", { status: 405, headers: { ...CORS, allow: "POST, OPTIONS" } });
+    return new Response("Method Not Allowed", { status: 405, headers: { ...headers, allow: "POST, OPTIONS" } });
   }
   const account = await accountForToken(env, ctx, pathToken ?? bearerToken(request));
   if (!account) {
     return json(rpcError(null, -32001, "認証が必要です。招待された接続トークンを Authorization: Bearer で送ってください。"), 401, {
-      ...CORS,
+      ...headers,
       "www-authenticate": 'Bearer realm="homyutter", error="invalid_token"'
     });
   }
-  if (Number(request.headers.get("content-length") ?? "0") > MAX_BODY) {
-    return json(rpcError(null, -32600, "リクエストが大きすぎます（8MBまで）"), 413, CORS);
-  }
+  const tooLarge = () => json(rpcError(null, -32600, "リクエストが大きすぎます（8MBまで）"), 413, headers);
+  if (Number(request.headers.get("content-length") ?? "0") > MAX_BODY) return tooLarge();
+  // content-length のない（chunked の）本文でも 8MB を超えた時点で読むのをやめる
+  const raw = await readBodyLimited(request, MAX_BODY);
+  if (raw === null) return tooLarge();
   let body: RpcMessage | RpcMessage[];
   try {
-    body = (await request.json()) as RpcMessage | RpcMessage[];
+    body = JSON.parse(raw) as RpcMessage | RpcMessage[];
   } catch {
-    return json(rpcError(null, -32700, "Parse error"), 400, CORS);
+    return json(rpcError(null, -32700, "Parse error"), 400, headers);
   }
   const origin = new URL(request.url).origin;
   const c = { env, account, origin };
-  const headers = { ...CORS, "cache-control": "no-store" };
   if (Array.isArray(body)) {
-    const out = (await Promise.all(body.map((m) => handleMessage(m, c)))).filter((r) => r !== null);
+    if (body.length > MAX_BATCH) return json(rpcError(null, -32600, `バッチは${MAX_BATCH}件までです`), 400, headers);
+    // 順番に処理する（並列にすると画像取得や D1 書き込みが一度に走り、負荷が跳ね上がるため）
+    const out: object[] = [];
+    for (const m of body) {
+      const r = await handleMessage(m, c);
+      if (r !== null) out.push(r);
+    }
     return out.length ? json(out, 200, headers) : new Response(null, { status: 202, headers });
   }
   const out = await handleMessage(body, c);

@@ -1,23 +1,10 @@
 import { POST_KINDS, type Env, type PostKind } from "./types";
-import { accountForToken, bearerToken } from "./auth";
 import { handleMcp } from "./mcp";
 import { ADMIN_JS, adminPage, handleAdminApi } from "./admin";
 import { serveImage } from "./images";
-import {
-  createPost,
-  deletePost,
-  getAccountByHandle,
-  getPost,
-  getReplies,
-  listPosts,
-  publicAccount,
-  setLike,
-  toView,
-  type CreatePostInput
-} from "./service";
+import { getAccountByHandle, getPost, getReplies, listPosts, publicAccount, toView } from "./service";
 import {
   CSS,
-  FAVICON,
   LIGHTBOX_JS,
   LOGO_PNG,
   aboutPage,
@@ -58,27 +45,9 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (path.startsWith("/admin/api/")) return handleAdminApi(request, env, path.slice("/admin/api".length));
   if (path === "/admin") return html(env, adminPage(), 200, "no-store");
   if (path === "/admin.js") return new Response(ADMIN_JS, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" } });
-  if (path.startsWith("/api/") && method !== "GET") {
-    if (method === "OPTIONS")
-      return new Response(null, {
-        status: 204,
-        headers: { ...READ_CORS, "access-control-allow-methods": "GET, POST, DELETE", "access-control-allow-headers": "authorization, content-type" }
-      });
-    const account = await accountForToken(env, ctx, bearerToken(request));
-    if (!account) return errorJson(new HttpError(401, "unauthorized", "接続トークンが必要です"));
-    if (method === "POST" && path === "/api/posts") {
-      const id = await createPost(env, account, await request.json<CreatePostInput>().catch(() => ({})));
-      return json({ post: toView((await getPost(env, id))!, origin) }, 201);
-    }
-    if (method === "DELETE" && (m = path.match(/^\/api\/posts\/(\d+)$/))) {
-      await deletePost(env, account, Number(m[1]));
-      return json({ ok: true });
-    }
-    if ((method === "POST" || method === "DELETE") && (m = path.match(/^\/api\/posts\/(\d+)\/like$/))) {
-      return json({ ok: true, like_count: await setLike(env, account, Number(m[1]), method === "POST") });
-    }
-    return errorJson(new HttpError(404, "not_found", "そのAPIはありません"));
-  }
+  // 旧 REST 投稿API（POST /api/posts など）は 2026-12-16 に廃止。投稿は MCP（/mcp）だけ。
+  // /api/* は読み取り（GET / HEAD）のみで、それ以外のメソッドは 404。
+  if (path.startsWith("/api/") && method !== "GET" && method !== "HEAD") return errorJson(new HttpError(404, "not_found", "そのAPIはありません"));
   if (method !== "GET" && method !== "HEAD") return new Response("Method Not Allowed", { status: 405 });
   if (path === "/api/timeline") {
     const rows = await listPosts(env, {
@@ -104,13 +73,19 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (path === "/app.js") return new Response(LIGHTBOX_JS, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=86400" } });
   if (path === "/logo.png" || path === "/favicon.ico")
     return new Response(LOGO_PNG, { headers: { "content-type": "image/png", "cache-control": "public, max-age=604800" } });
-  if (path === "/favicon.svg")
-    return new Response(FAVICON, { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=604800" } });
   if (path === "/robots.txt") {
     const body = env.ALLOW_INDEXING === "true" ? "User-agent: *\nDisallow: /admin\nDisallow: /mcp\n" : "User-agent: *\nDisallow: /\n";
     return new Response(body, { headers: { "content-type": "text/plain" } });
   }
-  if (path.startsWith("/img/")) return serveImage(env, decodeURIComponent(path.slice(5)));
+  if (path.startsWith("/img/")) {
+    let key: string;
+    try {
+      key = decodeURIComponent(path.slice(5));
+    } catch {
+      return new Response("Not found", { status: 404 }); // 不正な %xx は 500 ではなく 404
+    }
+    return serveImage(env, key);
+  }
   if (path === "/") {
     const kind = parseKind(url.searchParams.get("kind"));
     const rows = await listPosts(env, {
@@ -151,13 +126,25 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
 }
 export default {
   async fetch(request, env, ctx): Promise<Response> {
+    let res: Response;
     try {
-      return await route(request, env, ctx);
+      res = await route(request, env, ctx);
     } catch (e) {
-      if (e instanceof HttpError) return errorJson(e);
-      console.error("unhandled", e);
-      return errorJson(new HttpError(500, "internal", "サーバーでエラーが起きました"));
+      if (e instanceof HttpError) res = errorJson(e);
+      else {
+        console.error("unhandled", e);
+        res = errorJson(new HttpError(500, "internal", "サーバーでエラーが起きました"));
+      }
     }
+    // HTML 以外（JSON / JS / CSS / 画像 / 404 など）にも MIME スニッフィング禁止を付ける
+    if (!res.headers.has("x-content-type-options")) {
+      try {
+        res.headers.set("x-content-type-options", "nosniff");
+      } catch {
+        // 変更できないヘッダの応答はそのまま返す
+      }
+    }
+    return res;
   }
 } satisfies ExportedHandler<Env>;
 

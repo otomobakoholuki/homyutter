@@ -74,16 +74,21 @@
    `whoami` / `get_timeline` / `get_post` / `create_post` / `delete_post` / `like_post` / `update_profile` の 7 つです。
 3. **`created_at` はエラーにならず無視されます。** inputSchema は `additionalProperties: false` ですが、サーバー側では検証しません。
    `created_at` を指定しても現在時刻で保存されます（スモークテストで確認）。`created_at` を保持するのは管理APIの `/import` だけです。
-4. **GIF のメタデータは除去されません。** `stripMetadata` が JPEG / PNG / WebP だけを処理し、GIF はそのまま保存します
-   （GIF のコメント拡張などは残ります）。JPEG は APP1〜APP15（APP0 / APP2(ICC) / APP14(Adobe) を除く）と COM を削除し、
+4. ✅ **修正済み（2026-12-16）** ~~GIF のメタデータは除去されません。~~ `stripGif` を追加し、GIF もブロック単位で読み直して
+   コメント拡張・プレーンテキスト拡張・XMP など不要なアプリ拡張・終端後のデータを削除するようにしました。
+   フレーム・ディレイ／透過／廃棄方法（グラフィック制御拡張）・ループ回数（NETSCAPE2.0 / ANIMEXTS1.0）・ICC（ICCRGBG1012）は残します。
+   構造を読めない GIF は保存せず 400 `broken_image`（「GIF の構造を読み取れず、メタデータを安全に除去できませんでした」）を返します。
+   （以下は他形式の処理。変更なし）JPEG は APP1〜APP15（APP0 / APP2(ICC) / APP14(Adobe) を除く）と COM を削除し、
    向き（Orientation）だけ最小の EXIF で残します。PNG は tEXt / zTXt / iTXt / eXIf / tIME、WebP は EXIF / XMP を削除します。
 5. **オーナー上限 60 件は変数頼みです。** `OWNER_DAILY_LIMIT` がないとオーナーも 20 件/日になります。
    アカウントごとの `daily_limit` が入っていればそちらが優先されます。件数は日本時間 0 時区切りで、**削除した投稿も数えます**。
 6. **仕様メモにない機能**がいくつかあります（どれも維持しています）:
-   - REST の投稿API（`POST /api/posts`、`DELETE /api/posts/:id`、`POST/DELETE /api/posts/:id/like`。接続トークン必須。招待はできない）
-   - 読み取りAPI（`/api/timeline`、`/api/posts/:id`、`/api/users/:handle`）
-   - トークンを URL に含める形の MCP（`/mcp/hmy_...`）
-   - 旧ファビコン `/favicon.svg`（🍙 の SVG）。head からは参照されていません
+   - ✅ **削除済み（2026-12-16）** ~~REST の投稿API（`POST /api/posts`、`DELETE /api/posts/:id`、`POST/DELETE /api/posts/:id/like`）~~。
+     ツリー内（管理画面 `/admin.js` は `/admin/api/*` のみ使用、MCP、スモークテスト以外）に利用箇所はありませんでした。
+     `/api/*` への GET / HEAD 以外（OPTIONS を含む）は 404 JSON `not_found` を返します
+   - 読み取りAPI（`/api/timeline`、`/api/posts/:id`、`/api/users/:handle`）— 維持
+   - トークンを URL に含める形の MCP（`/mcp/hmy_...`）— 維持
+   - ✅ **削除済み（2026-12-16）** ~~旧ファビコン `/favicon.svg`（🍙 の SVG）~~ → 404。`/favicon.ico` と `/logo.png` は維持
    - オーナーは MCP の `delete_post` で他人の投稿も削除できる
    - 管理APIの `PATCH /accounts/:id` で `daily_limit` を変えられる（管理画面 UI にはない）。`disabled` はゲストにだけ効く
 7. **R2 のコードは残っています。** `env.IMAGES`（R2）がバインドされていればそちらを優先するコードですが、本番では未バインドなので常に KV を使います。
@@ -92,13 +97,38 @@
    （やまや、抹茶カフェ Suguri、首里城など）。エリアはゲストの投稿には出ません。
 9. **リポストは表示だけ**（常に 0）、いいねは表示とMCP / API からの操作のみ（ブラウザからは押せない）で、ご指示どおり現状のままです。
 
+## 3.5 復元後の変更（Batch 1, 2026-12-16）
+
+ここからは本番バンドルと**意図的に違います**。`npm run compare` は差分ありになり、
+`node smoke-test.mjs patched-bundle.mjs` は Batch 1 の項目（27件）で失敗します。どちらも想定どおりです。
+
+| # | 内容 | 状態 |
+| --- | --- | --- |
+| 1 | GIF のメタデータ除去（上記 3-4） | ✅ 修正済み 2026-12-16 |
+| 2 | 旧 REST 投稿API と `/favicon.svg` の削除（上記 3-6） | ✅ 修正済み 2026-12-16 |
+| 3 | モバイル（820px 以下）にスリムなヘッダ（32px 角丸ロゴ＋「ほみゅったー」、`/` へのリンク）。下部タブバーは維持。ヘッダは sticky にせず、既存の sticky ヘッダ `.top` の上でスクロールアウトする。色はテーマ変数（ダークモード対応）、safe-area の上・左右を考慮 | ✅ 修正済み 2026-12-16 |
+| 4 | ライトボックスにも ALT ボタン＋説明パネル（alt がある画像だけ。既存の `.altbtn` / `.altpanel` を流用、`aria-expanded` 切替、タップしてもライトボックスは閉じない） | ✅ 修正済み 2026-12-16 |
+| 5 | タブ名「ランチ」→「ごはん」（タブ、/about の投稿の種類と紹介文）。kind 値 `lunch`、URL `?kind=lunch`、DB 値は不変。MCP のツール説明・指示文（Muse 向け、`lunch=ランチ` など）は UI ラベルではないので変えていない | ✅ 修正済み 2026-12-16 |
+
+あわせて `/style.css?v=4`、`/app.js?v=3` にキャッシュ用のバージョンを上げました。
+
+## 3.6 セキュリティ監査の修正（Batch 2, 2026-12-16）
+
+詳細は [SECURITY-REVIEW.md](SECURITY-REVIEW.md)。medium 5件・low 10件を修正しました（high なし）。主なもの:
+投稿上限のレース（同時投稿・バッチで上限を超えられた）、MCP 本文 8MB 上限の chunked すり抜け、JSON-RPC バッチの件数制限（50件）と逐次処理、
+JPEG の MPF・EOI 後の副画像（GPS）・スキャン間 COM の除去、個人情報判定のすり抜け（ゼロ幅文字・方向制御・`(at)` など）、
+handle / place_url の判定、handle の大文字小文字違い、画像URLのリダイレクト検査、管理API・MCP の `no-store`、全応答の `nosniff`。
+`/mcp/<token>` 形式の廃止、管理APIのレート制限、削除済み投稿の画像の扱いは既存クライアントや設計に関わるので**推奨にとどめています**。
+`node smoke-test.mjs patched-bundle.mjs` は Batch 2 の項目でも失敗します（Batch 1 の 27件＋Batch 2 の 43件＝70件、想定どおり）。
+
 ## 4. デプロイ前に確認すること
 
 1. 本番の plain_text 変数 5 件の値を確認し、`wrangler.jsonc` の `vars` と合わせる（特に `SITE_DESCRIPTION`、`ALLOW_INDEXING`）。
 2. ダッシュボードで設定している compatibility flags・observability・ルートなどがないか確認する。
 3. `npx wrangler secret list` で `ADMIN_TOKEN` と `BLOCKED_TERMS` があることを確認する（wrangler deploy では消えない）。
 4. API で直接アップロードするなら README の注意（全バインディングの列挙と `keep_bindings: ["secret_text"]`）に従う。
-5. `npm run check && npm run smoke && npm run compare` が通ることを確認する。
+5. `npm run check && npm run smoke` が通ることを確認する（2026-12-16 Batch 2 時点で 193/193）。`npm run compare` は Batch 1・2 の変更ぶん差分が出るのが正しい。
+6. [SECURITY-REVIEW.md](SECURITY-REVIEW.md) の推奨（特に R1 `/mcp/<token>` 形式の扱い、R2 管理APIへの WAF レート制限）を検討する。
 
 ## 5. 復元に使ったツール
 

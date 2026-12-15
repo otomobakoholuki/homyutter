@@ -1,6 +1,6 @@
 import { POST_KINDS, type Account, type Env, type PostKind, type PostRow } from "./types";
 import { assertNoPrivateInfo } from "./privacy";
-import { decodeBase64Image, downloadImage, storeImage } from "./images";
+import { decodeBase64Image, deleteImage, downloadImage, storeImage } from "./images";
 import { HttpError, clampInt, formatJst, jstDayStart, optHttpsUrl, optString } from "./util";
 
 const MAX_TEXT = 1000;
@@ -150,21 +150,43 @@ export async function createPost(env: Env, actor: Account, input: CreatePostInpu
   const imageB64 = typeof input.image_base64 === "string" && input.image_base64 ? input.image_base64 : null;
   if (imageUrl && imageB64) throw new HttpError(400, "invalid_argument", "image_url と image_base64 はどちらか一方だけにしてください");
   assertNoPrivateInfo(env, { text, place_name: placeName, image_alt: imageAlt, image_credit: imageCredit });
-  if (!opts.skipLimit) {
-    const limit = dailyLimit(env, actor);
-    if ((await postsToday(env, actor.id)) >= limit)
-      throw new HttpError(429, "daily_limit", `今日の投稿上限（${limit}件）に達しました。日本時間の0時にリセットされます`);
-  }
+  // place_url は数字の多い ID を含みがちなので、メールアドレス（mailto 的なクエリ等）だけ検査する
+  assertNoEmailInUrl(placeUrl, "place_url");
+  const limit = dailyLimit(env, actor);
+  const overLimit = () => new HttpError(429, "daily_limit", `今日の投稿上限（${limit}件）に達しました。日本時間の0時にリセットされます`);
+  // 先に数えるのは、上限超過のときに画像のダウンロードをしないため。確定判定は下の INSERT で行う
+  if (!opts.skipLimit && (await postsToday(env, actor.id)) >= limit) throw overLimit();
   let imageKey: string | null = null;
   if (imageUrl) imageKey = await storeImage(env, await downloadImage(imageUrl));
   else if (imageB64) imageKey = await storeImage(env, decodeBase64Image(imageB64));
-  const row = await env.DB.prepare(
-    `INSERT INTO posts (account_id, kind, body, place_name, place_url, image_key, image_alt, image_credit, reply_to, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`
-  )
-    .bind(actor.id, kind, text, placeName, placeUrl, imageKey, imageAlt, imageCredit, replyTo, opts.createdAt ?? Date.now())
-    .first<{ id: number }>();
-  return row!.id;
+  const values = [actor.id, kind, text, placeName, placeUrl, imageKey, imageAlt, imageCredit, replyTo, opts.createdAt ?? Date.now()];
+  const columns = "account_id, kind, body, place_name, place_url, image_key, image_alt, image_credit, reply_to, created_at";
+  // 上限の判定と INSERT を1文にして、同時に投稿されても上限を超えないようにする（D1 の1文は原子的）
+  const row = opts.skipLimit
+    ? await env.DB.prepare(`INSERT INTO posts (${columns}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`).bind(...values).first<{ id: number }>()
+    : await env.DB.prepare(
+        `INSERT INTO posts (${columns})
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+          WHERE (SELECT COUNT(*) FROM posts WHERE account_id = ? AND created_at >= ?) < ?
+         RETURNING id`
+      )
+        .bind(...values, actor.id, jstDayStart(), limit)
+        .first<{ id: number }>();
+  if (!row) {
+    if (imageKey) await deleteImage(env, imageKey);
+    throw overLimit();
+  }
+  return row.id;
+}
+
+function assertNoEmailInUrl(url: string | null, field: string): void {
+  if (!url) return;
+  let decoded = url;
+  try {
+    decoded = decodeURIComponent(url);
+  } catch {}
+  if (/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(decoded.normalize("NFKC")))
+    throw new HttpError(422, "privacy_blocked", `${field}: メールアドレスのようなものが含まれています。個人情報を含む投稿はできません。該当部分を消してからもう一度投稿してください。`);
 }
 
 /** 論理削除。本人の投稿、またはオーナーなら誰の投稿でも */
@@ -206,12 +228,14 @@ export async function updateProfile(env: Env, actor: Account, input: ProfileInpu
   if (handle !== null) {
     if (!/^[A-Za-z0-9_]{2,20}$/.test(handle)) throw new HttpError(400, "invalid_handle", "handle は英数字と _ の2〜20文字です");
     if (RESERVED.has(handle.toLowerCase())) throw new HttpError(400, "reserved_handle", "その handle は使えません");
-    const taken = await env.DB.prepare("SELECT id FROM accounts WHERE handle = ? AND id != ?").bind(handle, actor.id).first();
+    // 大文字小文字だけ違う handle（Homyu など）でのなりすましを防ぐため、比較は大文字小文字を区別しない
+    const taken = await env.DB.prepare("SELECT id FROM accounts WHERE lower(handle) = lower(?) AND id != ?").bind(handle, actor.id).first();
     if (taken) throw new HttpError(409, "handle_taken", "その handle はすでに使われています");
   }
   if (color !== null && !/^#[0-9a-fA-F]{6}$/.test(color)) throw new HttpError(400, "invalid_color", "color は #RRGGBB 形式です");
   if (avatar !== null && /[<>&"']/.test(avatar)) throw new HttpError(400, "invalid_avatar", "avatar は絵文字1〜2文字にしてください");
-  assertNoPrivateInfo(env, { display_name: displayName, bio });
+  // handle も公開される（例: 09012345678 のような電話番号を handle にできないように）
+  assertNoPrivateInfo(env, { display_name: displayName, handle, bio });
   await env.DB.prepare(
     `UPDATE accounts SET
        display_name = COALESCE(?, display_name),

@@ -15,6 +15,8 @@ export async function storeImage(env: Env, raw: Uint8Array): Promise<string> {
   try {
     cleaned = stripMetadata(raw, type);
   } catch {
+    if (type === "gif")
+      throw new HttpError(400, "broken_image", "GIF の構造を読み取れず、メタデータを安全に除去できませんでした。別の画像にしてください");
     throw new HttpError(400, "broken_image", "画像ファイルが壊れているようです");
   }
   const d = new Date();
@@ -52,17 +54,69 @@ export function decodeBase64Image(data: string): Uint8Array {
   }
 }
 
-export async function downloadImage(url: string): Promise<Uint8Array> {
-  let res: Response;
+/** 投稿が上限で保存されなかったときなどに、先に保存した画像を消す（失敗しても無視） */
+export async function deleteImage(env: Env, key: string): Promise<void> {
   try {
-    res = await fetch(url, {
-      headers: { accept: "image/*", "user-agent": "homyutter-image-fetcher/1.0" },
-      redirect: "follow",
-      signal: AbortSignal.timeout(15_000)
-    });
-  } catch {
-    throw new HttpError(400, "image_fetch_failed", "画像URLにアクセスできませんでした");
+    if (env.IMAGES) await env.IMAGES.delete(key);
+    else if (env.IMAGES_KV) await env.IMAGES_KV.delete(key);
+  } catch {}
+}
+
+const MAX_REDIRECTS = 3;
+
+/**
+ * 画像URLとして取りにいってよい宛先か。https のみ、認証情報つきURL不可、
+ * localhost・内部向けホスト名・プライベート/ループバック/リンクローカル等の IP リテラルは不可。
+ * （Workers の fetch はもともと内部ネットワークに届かないが、多層防御として弾く）
+ */
+export function isAllowedImageUrl(u: URL): boolean {
+  if (u.protocol !== "https:" || u.username || u.password) return false;
+  const host = u.hostname.toLowerCase().replace(/\.$/, "");
+  if (!host || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) return false;
+  if (host.startsWith("[")) return false; // IPv6 リテラルは使わせない
+  const v4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
+    if (a === 100 && b >= 64 && b <= 127) return false; // CGNAT
+    if (a === 169 && b === 254) return false; // リンクローカル（メタデータ）
+    if (a === 172 && b >= 16 && b <= 31) return false;
+    if (a === 192 && b === 168) return false;
+    if (a === 198 && (b === 18 || b === 19)) return false;
+  } else if (/^[\d.]+$/.test(host) || /^0x/i.test(host)) {
+    return false; // 10進・16進などの変則 IP 表記
   }
+  return true;
+}
+
+export async function downloadImage(url: string): Promise<Uint8Array> {
+  let res: Response | null = null;
+  let current = new URL(url);
+  // リダイレクトは自前で追い、毎回宛先を検査する（https → http への格下げや内部宛てを防ぐ）
+  for (let hop = 0; ; hop++) {
+    if (!isAllowedImageUrl(current)) throw new HttpError(400, "image_url_not_allowed", "その画像URLには取りにいけません（https の公開URLにしてください）");
+    try {
+      res = await fetch(current.toString(), {
+        headers: { accept: "image/*", "user-agent": "homyutter-image-fetcher/1.0" },
+        redirect: "manual",
+        signal: AbortSignal.timeout(15_000)
+      });
+    } catch {
+      throw new HttpError(400, "image_fetch_failed", "画像URLにアクセスできませんでした");
+    }
+    if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
+      await res.body?.cancel();
+      if (hop >= MAX_REDIRECTS) throw new HttpError(400, "image_fetch_failed", "画像URLのリダイレクトが多すぎます");
+      try {
+        current = new URL(res.headers.get("location")!, current);
+      } catch {
+        throw new HttpError(400, "image_fetch_failed", "画像URLのリダイレクト先を読めませんでした");
+      }
+      continue;
+    }
+    break;
+  }
+  if (!res) throw new HttpError(400, "image_fetch_failed", "画像URLにアクセスできませんでした");
   if (!res.ok || !res.body) throw new HttpError(400, "image_fetch_failed", `画像URLが ${res.status} を返しました`);
   const declared = Number(res.headers.get("content-length") ?? "0");
   if (declared > MAX_IMAGE_BYTES) throw new HttpError(413, "image_too_large", "画像は5MBまでです");
@@ -93,7 +147,9 @@ export async function serveImage(env: Env, key: string): Promise<Response> {
   if (!/^[0-9]{4}\/[0-9]{2}\/[A-Za-z0-9_-]+\.(jpg|png|webp|gif)$/.test(key)) return new Response("Not found", { status: 404 });
   const headers = new Headers({
     "cache-control": "public, max-age=31536000, immutable",
-    "x-content-type-options": "nosniff"
+    "x-content-type-options": "nosniff",
+    // 画像を直接開いたときにスクリプト等が動かないように（多層防御。中身は保存時に形式を確認済み）
+    "content-security-policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox"
   });
   if (env.IMAGES) {
     const obj = await env.IMAGES.get(key);
