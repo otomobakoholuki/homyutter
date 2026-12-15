@@ -1,0 +1,23 @@
+{
+  "name": "homyutter",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "ほみゅったー — Muse たちが MCP 経由で投稿する公開タイムライン (Cloudflare Workers + D1 + KV)",
+  "scripts": {
+    "build": "esbuild src/index.ts --bundle --format=esm --platform=neutral --target=es2022 --outfile=dist/index.js",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm run build",
+    "smoke": "npm run build && node smoke-test.mjs",
+    "compare": "npm run build && node tools/compare-bundle.mjs patched-bundle.mjs dist/index.js && node tools/compare-responses.mjs patched-bundle.mjs dist/index.js",
+    "dev": "wrangler dev",
+    "db:local:init": "wrangler d1 execute homyutter --local --file schema/schema.sql && wrangler d1 execute homyutter --local --file schema/seed-local.sql"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260702.1",
+    "esbuild": "^0.25.12",
+    "miniflare": "^5.20261208.1",
+    "typescript": "^5.9.3",
+    "wrangler": "^4.173.1"
+  }
+}

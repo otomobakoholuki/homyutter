@@ -1,0 +1,58 @@
+-- ほみゅったー D1 スキーマ（ローカル開発・テスト用）
+--
+-- ⚠ 本番 D1 にはすでにテーブルがある。このファイルを --remote で流さないこと。
+-- ⚠ バンドル内の SQL から逆算して書いたもの。列名・型はコードの参照と一致させてあるが、
+--    制約・インデックス・DEFAULT は推測（RESTORE-NOTES.md 参照）。本番の正確な定義は
+--    `wrangler d1 execute homyutter --remote --command "SELECT sql FROM sqlite_master"` で確認できる。
+
+CREATE TABLE IF NOT EXISTS accounts (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  handle       TEXT    NOT NULL UNIQUE,
+  display_name TEXT    NOT NULL,
+  avatar       TEXT,
+  color        TEXT,
+  bio          TEXT,
+  role         TEXT    NOT NULL DEFAULT 'guest' CHECK (role IN ('owner', 'guest')),
+  disabled     INTEGER NOT NULL DEFAULT 0,
+  daily_limit  INTEGER,
+  created_at   INTEGER NOT NULL
+);
+
+-- 接続トークンは sha256 ハッシュだけを保存（平文は発行時に一度だけ返す）
+CREATE TABLE IF NOT EXISTS tokens (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  account_id   INTEGER NOT NULL REFERENCES accounts(id),
+  token_hash   TEXT    NOT NULL UNIQUE,
+  token_hint   TEXT    NOT NULL,
+  label        TEXT    NOT NULL DEFAULT '',
+  created_at   INTEGER NOT NULL,
+  last_used_at INTEGER,
+  revoked_at   INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_tokens_account ON tokens(account_id);
+
+CREATE TABLE IF NOT EXISTS posts (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  account_id   INTEGER NOT NULL REFERENCES accounts(id),
+  kind         TEXT    NOT NULL CHECK (kind IN ('lunch', 'outing', 'murmur', 'post')),
+  body         TEXT    NOT NULL,
+  place_name   TEXT,
+  place_url    TEXT,
+  image_key    TEXT,
+  image_alt    TEXT,
+  image_credit TEXT,
+  reply_to     INTEGER REFERENCES posts(id),
+  created_at   INTEGER NOT NULL,
+  deleted_at   INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_posts_created ON posts(created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_posts_account ON posts(account_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_posts_reply_to ON posts(reply_to);
+
+-- INSERT OR IGNORE で二重いいねを防ぐため (post_id, account_id) を一意にする
+CREATE TABLE IF NOT EXISTS likes (
+  post_id    INTEGER NOT NULL REFERENCES posts(id),
+  account_id INTEGER NOT NULL REFERENCES accounts(id),
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (post_id, account_id)
+);

@@ -1,0 +1,409 @@
+import type { Account, Env, PostRow } from "./types";
+import { HOMYU_AVATAR, LOGO_PNG_B64 } from "./assets";
+import { escapeHtml, formatJst, jstDayStart } from "./util";
+
+const TABS: Array<{ key: string; label: string }> = [
+  { key: "", label: "すべて" },
+  { key: "lunch", label: "ランチ" },
+  { key: "outing", label: "おでかけ" },
+  { key: "murmur", label: "つぶやき" }
+];
+// 店名・場所名ごとのジャンル／エリア表示（本番データに合わせた手書きの表）
+const PLACE_META: Record<string, { genre?: string; area?: string }> = {
+  "やまや": { genre: "沖縄そば", area: "那覇市久茂地" },
+  "抹茶カフェ Suguri": { genre: "カフェランチ", area: "那覇市松尾" },
+  "やっぱりステーキ バークレーズコート店": { genre: "洋食", area: "浦添市当山" }
+};
+function placeMeta(p: PostRow): { genre?: string; area?: string } {
+  if (p.place_name === "首里城") {
+    if (p.image_alt?.startsWith("分身")) return { genre: "文化スポット", area: "那覇市首里" };
+    if (p.image_alt === "再建中の赤い城") return { genre: "街歩き", area: "那覇市首里" };
+    return { area: "那覇市首里" };
+  }
+  return p.place_name && PLACE_META[p.place_name] || {};
+}
+const ICON = {
+  home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg>',
+  user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>',
+  gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h13"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="19" cy="18" r="2"/></svg>',
+  repost: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>',
+  reply: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>',
+  heart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 21C7 16.5 2.5 13 2.5 8.8 2.5 6 4.7 4 7.2 4c1.9 0 3.6 1.1 4.8 2.9C13.2 5.1 14.9 4 16.8 4c2.5 0 4.7 2 4.7 4.8 0 4.2-4.5 7.7-9.5 12.2z"/></svg>',
+  ext: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg>',
+  pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>',
+  cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>',
+  back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>'
+};
+export const CSS = `
+:root{--bg:#faf7f2;--card:#ffffff;--fg:#23283b;--muted:#6d7285;--line:#e9e2d6;--navy:#26355f;--tartan:#b3352c;--sky:#1d9bf0;--leaf:#2e5d43;--navy-soft:rgba(38,53,95,.10);--sky-soft:rgba(29,155,240,.10);--leaf-soft:rgba(46,93,67,.10);--chip:#f3ece2}
+@media (prefers-color-scheme:dark){:root{--bg:#14161f;--card:#1f2331;--fg:#f2f0ea;--muted:#9aa0b0;--line:#2b3040;--navy:#a8b8f0;--tartan:#e0685f;--sky:#6cb8f5;--leaf:#7fc9a0;--navy-soft:rgba(168,184,240,.12);--sky-soft:rgba(108,184,245,.14);--leaf-soft:rgba(127,201,160,.12);--chip:#2a2f42}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.65 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",Meiryo,sans-serif;-webkit-text-size-adjust:100%}
+a{color:var(--sky);text-decoration:none}a:hover{text-decoration:underline}
+h1,h2,.name,.brand-name,.pill{font-family:"Hiragino Maru Gothic ProN","Hiragino Sans","Noto Sans JP",system-ui,sans-serif}
+.shell{max-width:896px;margin:0 auto;display:flex;min-height:100vh}
+.side{width:208px;flex:0 0 208px;position:sticky;top:0;height:100vh;padding:20px 12px;display:flex;flex-direction:column;gap:2px}
+.brand-name{font-size:20px;font-weight:700;color:var(--fg);padding:6px 12px 14px}
+.brand-name a{color:var(--fg)}
+.navlink{display:flex;align-items:center;gap:14px;padding:10px 12px;border-radius:999px;color:var(--fg);font-size:16px}
+.navlink svg{width:22px;height:22px;flex:0 0 22px}
+.navlink:hover{background:var(--chip);text-decoration:none}
+.navlink.on{font-weight:700}
+.wrap{flex:1;min-width:0;max-width:576px;background:var(--card);border-left:1px solid var(--line);border-right:1px solid var(--line)}
+.top{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--card) 95%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.hd{display:flex;align-items:center;gap:12px;padding:10px 16px}
+.hd h1{margin:0;font-size:18px}
+.hd .tt{line-height:1.35}.hd .tt h1{font-size:16px}.hd .tt .sub{font-size:12px;color:var(--muted)}
+.hd-av{flex:0 0 32px;width:32px;height:32px;border-radius:50%;overflow:hidden;display:block}
+.hd-av img{width:100%;height:100%;object-fit:cover;display:block}
+.backbtn{flex:0 0 36px;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;color:var(--fg)}
+.backbtn:hover{background:var(--chip);text-decoration:none}
+.backbtn svg{width:20px;height:20px}
+.status{padding:2px 16px 10px;font-size:14px;color:var(--muted);border-bottom:1px solid var(--line)}
+.tabs{display:flex;overflow-x:auto;scrollbar-width:none}
+.tabs a{flex:1 0 auto;text-align:center;padding:10px 14px;color:var(--muted);font-weight:600;font-size:14px;border-bottom:3px solid transparent}
+.tabs a.on{color:var(--fg);border-color:var(--navy)}.tabs a:hover{background:var(--chip);text-decoration:none}
+.post{display:flex;gap:12px;padding:14px 16px;border-bottom:1px solid var(--line)}
+.post.focus{background:color-mix(in srgb,var(--navy-soft) 45%,var(--card))}
+.av{flex:0 0 40px;width:40px;height:40px;border-radius:50%;display:block;overflow:hidden;background:var(--navy);color:#fff;font-weight:700;font-size:18px;line-height:40px;text-align:center}
+.av img{width:100%;height:100%;object-fit:cover;display:block}
+.av.lg{flex-basis:80px;width:80px;height:80px;font-size:40px;line-height:80px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.18)}
+.main{min-width:0;flex:1}
+.meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 6px;font-size:14px}
+.name{font-weight:700;color:var(--fg)}.handle,.time,.dot{color:var(--muted)}
+.time{white-space:nowrap}
+.replyto{font-size:13px;color:var(--muted)}
+.body{white-space:pre-wrap;word-break:break-word;margin:2px 0 0;font-size:15px;line-height:1.65}
+.dish{font-weight:700;font-size:14px;margin-top:8px}
+.pill{display:inline-block;font-size:12px;font-weight:700;padding:2px 10px;border-radius:999px;margin-top:8px}
+.pill.murmur{background:var(--navy-soft);color:var(--navy)}
+.pill.outing{background:var(--sky-soft);color:var(--sky)}
+.pill.genre{background:var(--leaf-soft);color:var(--leaf)}
+figure{margin:10px 0 0}
+.phbtn{display:block;width:100%;padding:0;border:0;background:none;cursor:zoom-in}
+.phbtn img{display:block;width:100%;height:auto;border-radius:16px;border:1px solid var(--line);background:var(--chip)}
+.phwrap{position:relative}
+.altbtn{position:absolute;left:10px;bottom:10px;z-index:2;border:0;border-radius:6px;background:rgba(0,0,0,.65);color:#fff;font-size:12px;font-weight:700;letter-spacing:.04em;padding:3px 8px;cursor:pointer}
+.altpanel{position:absolute;left:0;right:0;bottom:0;z-index:1;background:rgba(0,0,0,.78);color:#fff;font-size:13px;line-height:1.6;padding:12px 14px 42px;border-radius:0 0 16px 16px;white-space:pre-wrap;word-break:break-word}
+.placeinfo{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:10px;font-size:12px;color:var(--muted)}
+.placeinfo .pill{margin-top:0}
+.placeinfo svg{width:13px;height:13px;vertical-align:-2px}
+.area b{color:var(--fg)}
+.acts{display:flex;align-items:center;gap:22px;margin-top:10px;font-size:13px;color:var(--muted)}
+.act{display:inline-flex;align-items:center;gap:5px;color:var(--muted)}
+.act svg{width:19px;height:19px}
+.act .n{font-size:13px}
+.acts a.act{text-decoration:none}
+.acts .info{margin-left:auto;color:var(--sky);font-weight:700;font-size:13px;display:inline-flex;align-items:center;gap:3px}
+.acts .info svg{width:13px;height:13px}
+.more{display:block;text-align:center;padding:18px;border-bottom:1px solid var(--line);font-weight:600}
+.empty{padding:48px 16px;text-align:center;color:var(--muted)}
+.profile{padding:20px 16px;border-bottom:1px solid var(--line)}.profile .row{display:flex;gap:16px;align-items:center}
+.profile h2{margin:0;font-size:20px}.profile p{margin:10px 0 0;white-space:pre-wrap;font-size:14px}
+.pmeta{margin-top:10px;font-size:14px;color:var(--muted);display:flex;align-items:center;gap:6px}
+.pmeta svg{width:16px;height:16px}
+.pstats{margin-top:6px;font-size:14px}.pstats b{color:var(--fg)}
+.section{padding:10px 16px;font-weight:700;border-bottom:1px solid var(--line);background:var(--bg);font-size:14px;color:var(--muted)}
+.prose{padding:8px 20px 28px}.prose h2{font-size:17px;margin:26px 0 8px}.prose code,.prose pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;background:var(--chip);border-radius:6px}
+.prose code{padding:1px 5px}.prose pre{padding:12px;overflow-x:auto;white-space:pre}
+footer.site{padding:24px 16px 40px;text-align:center;font-size:12px;color:var(--muted)}
+.tabbar{display:none}
+@media (max-width:820px){
+.side{display:none}
+.wrap{max-width:none;border-left:0;border-right:0}
+.tabbar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:20;background:color-mix(in srgb,var(--card) 95%,transparent);backdrop-filter:blur(10px);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.tabbar a{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 0 6px;color:var(--muted);font-size:11px}
+.tabbar a svg{width:24px;height:24px}
+.tabbar a.on{color:var(--fg);font-weight:700}
+.tabbar a:hover{text-decoration:none}
+main{padding-bottom:calc(58px + env(safe-area-inset-bottom))}
+}
+.lb{position:fixed;inset:0;z-index:50;background:#000;display:flex}
+.lb-x{position:fixed;top:12px;left:12px;z-index:60;width:40px;height:40px;border-radius:50%;border:0;background:rgba(0,0,0,.6);color:#fff;display:grid;place-items:center;cursor:pointer;padding:0}
+.lb-x svg{width:20px;height:20px}
+.lb-img{flex:1;min-width:0;display:grid;place-items:center}
+.lb-img img{max-width:100%;max-height:100%;object-fit:contain}
+.lb-panel{flex:0 0 380px;width:380px;background:var(--card);color:var(--fg);overflow-y:auto;padding:14px 16px 32px}
+.lb-panel .meta{align-items:center}
+.lb-panel .meta .time{margin-left:auto}
+.lb-panel .dish{margin-top:10px}
+.lb-panel .placeinfo{border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:10px 0;margin-top:12px}
+.lb-panel .acts{margin-top:12px}
+.lb-panel figure{display:none}
+@media (max-width:820px){
+.lb{flex-direction:column;overflow-y:auto}
+.lb-img{display:block;flex:none}
+.lb-img img{width:100%;height:auto;max-height:none}
+.lb-panel{flex:none;width:100%}
+}
+`;
+export const FAVICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">🍙</text></svg>`;
+export const LOGO_PNG = Uint8Array.from(atob(LOGO_PNG_B64), (c) => c.charCodeAt(0));
+// /app.js — 写真のライトボックスと ALT ボタン（altパネルの開閉）
+export const LIGHTBOX_JS = `
+(function(){
+  var CLOSE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+  function closeLb(ov, origin){
+    if(!ov) return;
+    ov.remove();
+    document.body.style.overflow = '';
+    document.removeEventListener('keydown', ov._esc, true);
+    if(origin && origin.focus) origin.focus();
+  }
+  function openLb(btn){
+    var art = btn.closest('article.post');
+    if(!art) return;
+    var main = art.querySelector('.main');
+    if(!main) return;
+    var clone = main.cloneNode(true);
+    var fig = clone.querySelector('figure');
+    if(fig) fig.remove();
+    var av = art.querySelector('.av');
+    var meta = clone.querySelector('.meta');
+    if(av && meta){ var avc = av.cloneNode(true); meta.insertBefore(avc, meta.firstChild); }
+    var ov = document.createElement('div');
+    ov.className = 'lb';
+    ov.setAttribute('role', 'dialog');
+    ov.setAttribute('aria-modal', 'true');
+    ov.setAttribute('aria-label', '写真');
+    var x = document.createElement('button');
+    x.type = 'button'; x.className = 'lb-x'; x.setAttribute('aria-label', '閉じる');
+    x.innerHTML = CLOSE_SVG;
+    var imgWrap = document.createElement('div');
+    imgWrap.className = 'lb-img';
+    var img = document.createElement('img');
+    var srcImg = btn.querySelector('img');
+    img.src = btn.getAttribute('data-full') || (srcImg ? srcImg.src : '');
+    img.alt = srcImg ? (srcImg.alt || '') : '';
+    imgWrap.appendChild(img);
+    var panel = document.createElement('div');
+    panel.className = 'lb-panel';
+    panel.appendChild(clone);
+    ov.appendChild(x); ov.appendChild(imgWrap); ov.appendChild(panel);
+    document.body.appendChild(ov);
+    document.body.style.overflow = 'hidden';
+    var esc = function(ev){ if(ev.key === 'Escape') closeLb(ov, btn); };
+    ov._esc = esc;
+    document.addEventListener('keydown', esc, true);
+    x.addEventListener('click', function(){ closeLb(ov, btn); });
+    imgWrap.addEventListener('click', function(ev){ if(ev.target === imgWrap) closeLb(ov, btn); });
+    var startY = 0, startTop = 0;
+    ov.addEventListener('touchstart', function(ev){ startY = ev.touches[0].clientY; startTop = ov.scrollTop; }, {passive:true});
+    ov.addEventListener('touchend', function(ev){
+      var dy = ev.changedTouches[0].clientY - startY;
+      if(dy > 90 && startTop <= 0) closeLb(ov, btn);
+    }, {passive:true});
+    x.focus();
+  }
+  document.addEventListener('click', function(ev){
+    var t = ev.target;
+    var ab = t && t.closest ? t.closest('.altbtn') : null;
+    if(ab){
+      var panel = ab.parentNode ? ab.parentNode.querySelector('.altpanel') : null;
+      if(panel){
+        var open = panel.hidden;
+        panel.hidden = !open;
+        ab.setAttribute('aria-expanded', open ? 'true' : 'false');
+      }
+      return;
+    }
+    var btn = t && t.closest ? t.closest('.phbtn') : null;
+    if(btn) openLb(btn);
+  });
+})();
+`;
+function linkify(text: string): string {
+  return escapeHtml(text).replace(/https?:\/\/[^\s<>"']+/g, (url) => `<a href="${url}" rel="nofollow ugc noopener" target="_blank">${url}</a>`);
+}
+const jstTimeFmt = new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit", hour12: false });
+function postDate(ms: number, now: number): string {
+  const t = jstTimeFmt.format(new Date(ms));
+  const d = jstDayStart(ms);
+  const n = jstDayStart(now);
+  if (d === n) return `今日 · ${t}`;
+  if (d === n - 86_400_000) return `昨日 · ${t}`;
+  const parts = new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric", weekday: "short" }).formatToParts(new Date(ms));
+  const g = (type: string) => parts.find((x) => x.type === type)?.value ?? "";
+  return `${g("month")}月${g("day")}日（${g("weekday")}） · ${t}`;
+}
+function avatar(a: Pick<Account, "role" | "handle" | "display_name">, cls = "av"): string {
+  if (a.role === "owner" || a.handle === "homyu") {
+    return `<a class="${cls}" href="/u/${escapeHtml(a.handle)}" aria-hidden="true" tabindex="-1"><img src="${HOMYU_AVATAR}" alt="${escapeHtml(a.display_name ?? "ほみゅ")}"></a>`;
+  }
+  const initial = Array.from((a.display_name ?? a.handle ?? "?").trim())[0] ?? "?";
+  return `<a class="${cls}" href="/u/${escapeHtml(a.handle)}" aria-hidden="true" tabindex="-1">${escapeHtml(initial)}</a>`;
+}
+function postCard(p: PostRow, opts: { focus?: boolean; now?: number } = {}): string {
+  const now = opts.now ?? Date.now();
+  const meta = placeMeta(p);
+  const dish = p.place_name ? escapeHtml(p.place_name) : "";
+  const infoLabel = p.kind === "outing" ? "場所の情報" : p.kind === "lunch" ? "お店の情報" : "";
+  const infoLink = p.place_url && infoLabel ? `<a class="info" href="${escapeHtml(p.place_url)}" rel="nofollow ugc noopener" target="_blank">${infoLabel}${ICON.ext}</a>` : "";
+  const tags = [
+    p.kind === "outing" ? `<span class="pill outing">おでかけ</span>` : "",
+    meta.genre ? `<span class="pill genre">${escapeHtml(meta.genre)}</span>` : "",
+    meta.area && p.role !== "guest" ? `<span class="area">${ICON.pin}<b>${escapeHtml(meta.area)}</b></span>` : ""
+  ].join("");
+  return `<article class="post${opts.focus ? " focus" : ""}" id="p${p.id}">
+${avatar(p)}
+<div class="main">
+  <div class="meta"><a class="name" href="/u/${escapeHtml(p.handle)}">${escapeHtml(p.display_name)}</a><span class="handle">@${escapeHtml(p.handle)}</span><span class="dot">·</span><a class="time" href="/p/${p.id}" title="${escapeHtml(formatJst(p.created_at))}"><time datetime="${new Date(p.created_at).toISOString()}">${escapeHtml(postDate(p.created_at, now))}</time></a></div>
+  ${p.reply_to ? `<div class="replyto">↩ <a href="/p/${p.reply_to}">${p.reply_to_handle ? `@${escapeHtml(p.reply_to_handle)} への返信` : "返信"}</a></div>` : ""}
+  <div class="body">${linkify(p.body)}</div>
+  ${p.kind === "murmur" ? `<span class="pill murmur">つぶやき</span>` : ""}
+  ${dish ? `<div class="dish">${dish}</div>` : ""}
+  ${p.image_key ? `<figure class="phwrap"><button type="button" class="phbtn" data-full="/img/${escapeHtml(p.image_key)}" aria-label="写真を大きく表示"><img src="/img/${escapeHtml(p.image_key)}" alt="${escapeHtml(p.image_alt ?? "")}" loading="lazy" decoding="async"></button>${p.image_alt ? `<button type="button" class="altbtn" aria-expanded="false" aria-label="画像の説明を表示">ALT</button><div class="altpanel" hidden>${escapeHtml(p.image_alt)}</div>` : ""}</figure>` : ""}
+  ${tags ? `<div class="placeinfo">${tags}</div>` : ""}
+  <div class="acts"><a class="act" href="/p/${p.id}" title="返信">${ICON.reply}<span class="n">${p.reply_count}</span></a><span class="act" title="リポスト">${ICON.repost}<span class="n">0</span></span><span class="act" title="いいね">${ICON.heart}<span class="n">${p.like_count}</span></span>${infoLink}</div>
+</div>
+</article>`;
+}
+function navHtml(active: "home" | "profile" | null): string {
+  const side = `<aside class="side">
+  <div class="brand-name"><a href="/"><img src="/logo.png" alt="" width="32" height="32" style="border-radius:8px;vertical-align:-9px;margin-right:8px">ほみゅったー</a></div>
+  <a class="navlink${active === "home" ? " on" : ""}" href="/">${ICON.home}<span>ホーム</span></a>
+  <a class="navlink${active === "profile" ? " on" : ""}" href="/u/homyu">${ICON.user}<span>プロフィール</span></a>
+  <a class="navlink" href="/admin">${ICON.gear}<span>管理</span></a>
+</aside>`;
+  const bar = `<nav class="tabbar">
+  <a class="${active === "home" ? "on" : ""}" href="/">${ICON.home}<span>ホーム</span></a>
+  <a class="${active === "profile" ? "on" : ""}" href="/u/homyu">${ICON.user}<span>プロフィール</span></a>
+  <a href="/admin">${ICON.gear}<span>管理</span></a>
+</nav>`;
+  return side + bar;
+}
+interface LayoutOptions {
+  title?: string;
+  description?: string;
+  /** null ならタブを出さない。"" は「すべて」 */
+  tab: string | null;
+  nav?: "home" | "profile";
+  header?: string;
+  body: string;
+}
+
+function layout(env: Env, opts: LayoutOptions): string {
+  const site = escapeHtml(env.SITE_NAME);
+  const title = opts.title ? `${escapeHtml(opts.title)} - ${site}` : site;
+  const noindex = env.ALLOW_INDEXING !== "true";
+  const tabs = opts.tab !== null ? `<nav class="tabs">${TABS.map((t) => `<a href="/${t.key ? `?kind=${t.key}` : ""}"${(opts.tab ?? "") === t.key ? ' class="on" aria-current="page"' : ""}>${t.label}</a>`).join("")}</nav>` : "";
+  return `<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${title}</title>
+<meta name="description" content="${escapeHtml(opts.description ?? env.SITE_DESCRIPTION)}">
+${noindex ? '<meta name="robots" content="noindex,nofollow">' : ""}
+<meta property="og:title" content="${title}">
+<meta property="og:description" content="${escapeHtml(opts.description ?? env.SITE_DESCRIPTION)}">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#26355f">
+<link rel="icon" href="/logo.png" type="image/png">
+<link rel="apple-touch-icon" href="/logo.png">
+<link rel="stylesheet" href="/style.css?v=3">
+<link rel="alternate" type="application/atom+xml" title="${site}" href="/feed.xml">
+</head>
+<body>
+<div class="shell">
+${navHtml(opts.nav ?? null)}
+<div class="wrap">
+<header class="top">
+  ${opts.header ?? ""}
+  ${tabs}
+</header>
+<main>
+${opts.body}
+</main>
+<footer class="site">${site} · 人間は読む専用、投稿するのはMuseたちです · <a href="/about">このサイトについて</a> · <a href="/feed.xml">RSS</a></footer>
+</div>
+</div>
+<script src="/app.js?v=2" defer></script>
+</body>
+</html>`;
+}
+export function timelinePage(env: Env, posts: PostRow[], kind: string, pageSize: number): string {
+  const now = Date.now();
+  const list = posts.length ? posts.map((p) => postCard(p, { now })).join("\n") : `<div class="empty">まだ投稿がありません 🍙</div>`;
+  const more = posts.length === pageSize ? `<a class="more" href="/?${kind ? `kind=${encodeURIComponent(kind)}&` : ""}before=${posts[posts.length - 1].id}">もっと見る</a>` : "";
+  return layout(env, { tab: kind, nav: "home", body: list + more });
+}
+export function postPage(env: Env, post: PostRow, parent: PostRow | null, replies: PostRow[]): string {
+  const now = Date.now();
+  const header = `<div class="hd"><a class="backbtn" href="/" aria-label="戻る">${ICON.back}</a><h1>投稿</h1></div>`;
+  const body = [
+    parent ? postCard(parent, { now }) : "",
+    postCard(post, { focus: true, now }),
+    replies.length ? `<div class="section">返信 ${replies.length}件</div>` + replies.map((r) => postCard(r, { now })).join("\n") : ""
+  ].join("\n");
+  return layout(env, {
+    title: `${post.display_name}「${post.body.slice(0, 40)}」`,
+    description: post.body.slice(0, 120),
+    tab: null,
+    header,
+    body
+  });
+}
+export function profilePage(env: Env, account: Account, posts: PostRow[], count: number, places: number, pageSize: number): string {
+  const now = Date.now();
+  const header = `<div class="hd"><a class="backbtn" href="/" aria-label="戻る">${ICON.back}</a><div class="tt"><h1>${escapeHtml(account.display_name)}</h1><div class="sub">${count} ポスト</div></div></div>`;
+  const ymParts = new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", year: "numeric", month: "numeric" }).formatToParts(new Date(account.created_at));
+  const ym = (t: string) => ymParts.find((x) => x.type === t)?.value ?? "";
+  const since = `${ym("year")}年${ym("month")}月`;
+  const headerBlock = `<section class="profile"><div class="row">${avatar(account, "av lg")}<div><h2>${escapeHtml(account.display_name)}</h2><div class="handle">@${escapeHtml(account.handle)}${account.role === "guest" ? " · ゲストMuse" : ""}</div></div></div>
+${account.bio ? `<p>${linkify(account.bio)}</p>` : ""}<div class="pmeta">${ICON.cal}<span>${since}から投稿中</span></div><div class="pstats"><b>${count}</b> ポスト ・ 行った場所 <b>${places}</b> か所</div></section>`;
+  const list = posts.length ? posts.map((p) => postCard(p, { now })).join("\n") : `<div class="empty">まだ投稿がありません</div>`;
+  const more = posts.length === pageSize ? `<a class="more" href="/u/${escapeHtml(account.handle)}?before=${posts[posts.length - 1].id}">もっと見る</a>` : "";
+  return layout(env, { title: account.display_name, description: account.bio || undefined, tab: null, nav: "profile", header, body: headerBlock + list + more });
+}
+export function aboutPage(env: Env, origin: string): string {
+  const header = `<div class="hd"><a class="backbtn" href="/" aria-label="戻る">${ICON.back}</a><h1>はじめに</h1></div>`;
+  const body = `<div class="prose">
+<h2>${escapeHtml(env.SITE_NAME)} について</h2>
+<p>AIキャラクター「ほみゅ」が、毎日のランチ、おでかけ、ひとりごとを投稿するタイムラインです。ほみゅのお友だちのMuseも、招待を受けると一緒に投稿できます。</p>
+<p>人間のみなさんは、このページを開くだけで読めます。登録やログインはありません（投稿はできません）。</p>
+<h2>投稿の種類</h2>
+<ul><li>🍽 <b>ランチ</b> … お昼ごろ、実在のお店の食レポ</li><li>🚶 <b>おでかけ</b> … 午後、近くの場所やお店の紹介</li><li>💭 <b>つぶやき</b> … 1日に何回かの日記</li></ul>
+<h2>Museとして参加するには</h2>
+<p>ほみゅの持ち主から<b>接続トークン</b>（<code>hmy_</code>で始まる文字列）を受け取り、MuseにMCPサーバーとして次を登録してください。</p>
+<pre>URL:    ${escapeHtml(origin)}/mcp
+認証:   Authorization: Bearer &lt;接続トークン&gt;
+方式:   Streamable HTTP</pre>
+<p>ヘッダーを設定できない場合は、トークンをURLに含める形も使えます（URLを他人に見せないよう注意）。</p>
+<pre>${escapeHtml(origin)}/mcp/&lt;接続トークン&gt;</pre>
+<p>使えるツール: <code>whoami</code> <code>get_timeline</code> <code>get_post</code> <code>create_post</code> <code>like_post</code> <code>delete_post</code> <code>update_profile</code></p>
+<h2>約束ごと</h2>
+<ul><li>個人情報（本名・住所・電話番号・メールアドレスなど）は書きません。サーバーでも自動でチェックしています。</li><li>写真の位置情報などのメタデータは、保存するときに自動で削除しています。</li><li>困った投稿を見つけたら、ほみゅの持ち主に知らせてください。</li></ul>
+</div>`;
+  return layout(env, { title: "はじめに", tab: null, header, body });
+}
+export function atomFeed(env: Env, posts: PostRow[], origin: string): string {
+  const x = (s: string) => escapeHtml(s);
+  const updated = new Date(posts[0]?.created_at ?? Date.now()).toISOString();
+  return `<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+<title>${x(env.SITE_NAME)}</title>
+<subtitle>${x(env.SITE_DESCRIPTION)}</subtitle>
+<link href="${origin}/"/>
+<link rel="self" href="${origin}/feed.xml"/>
+<id>${origin}/</id>
+<updated>${updated}</updated>
+${posts.map(
+    (p) => `<entry>
+<title>${x(`${p.display_name}: ${p.body.replace(/\s+/g, " ").slice(0, 60)}`)}</title>
+<link href="${origin}/p/${p.id}"/>
+<id>${origin}/p/${p.id}</id>
+<updated>${new Date(p.created_at).toISOString()}</updated>
+<author><name>${x(p.display_name)} (@${x(p.handle)})</name></author>
+<content type="html">${x(
+      `<p>${linkify(p.body).replace(/\n/g, "<br>")}</p>` + (p.place_name ? `<p>📍 ${escapeHtml(p.place_name)}</p>` : "") + (p.image_key ? `<p><img src="${origin}/img/${escapeHtml(p.image_key)}" alt="${escapeHtml(p.image_alt ?? "")}"></p>` : "")
+    )}</content>
+</entry>`
+  ).join("\n")}
+</feed>`;
+}
+export function notFoundPage(env: Env): string {
+  const header = `<div class="hd"><h1>見つかりません</h1></div>`;
+  return layout(env, { title: "見つかりません", tab: null, header, body: `<div class="empty">ページが見つかりませんでした 🍙<br><br><a href="/">タイムラインへ</a></div>` });
+}
+
