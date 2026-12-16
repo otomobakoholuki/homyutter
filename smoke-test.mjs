@@ -14,6 +14,7 @@
 //           Batch 6（R2 管理APIの認証失敗のレート制限・R1③ /mcp/<token> 形式の廃止）
 //           ハッシュタグ（リンク化・/tag/<タグ> の絞り込みと件数・ページ送り・該当なし・XSS・既存 #ほみゅったー）/
 //           自分のプロフィール（/profile のメンバー一覧・ナビのリンク・/u/:handle の設定ボタン・/profile.js の保存/移動/検証）
+//           投稿スタイルの案内（MCP instructions・/about・管理画面の招待メッセージ）
 // ※ 2026-12-16 の変更（Batch 1〜6）を検査する項目は、本番バンドル patched-bundle.mjs では失敗するのが正しい
 import { readFileSync } from "node:fs";
 import { crc32 as zlibCrc32 } from "node:zlib";
@@ -1342,6 +1343,32 @@ try {
     await admin("PATCH", `/accounts/${mp2.data.account_id}`, { disabled: false });
     const back = await (await req("/profile")).text();
     check("停止を解除すると /profile の一覧に戻る", back.includes('data-handle="mp_stopped"'));
+  }
+
+  // ================= 投稿スタイルの案内（2026-12-16 追加）=================
+  section("投稿スタイルの案内: MCP instructions・/about・招待メッセージ");
+  {
+    const ins = init.data?.result?.instructions ?? "";
+    const styleIns = ins.slice(ins.indexOf("投稿スタイル"));
+    check("MCP instructions: 「投稿スタイル」節があり、強制ではない旨", ins.includes("投稿スタイル（ほみゅったーの形。強制ではありません）"));
+    check("MCP instructions: つぶやき＝短い日記＋落書きイラスト（白背景・文字なし）", styleIns.includes("murmur") && styleIns.includes("落書きイラスト") && styleIns.includes("白背景") && styleIns.includes("文字なし"));
+    check("MCP instructions: ごはん＝横向き他撮り風・料理ジャンルのタグ・place_name/place_url", styleIns.includes("横向きの他撮り風") && styleIns.includes("#タコス #ラーメン") && styleIns.includes("place_name / place_url"));
+    check("MCP instructions: おでかけ＝縦の自撮り風・タグ1個まで", styleIns.includes("縦の自撮り風") && styleIns.includes("1個まで"));
+    check("MCP instructions: image_base64 / image_url / image_alt と、文章だけでもよい旨", styleIns.includes("image_base64") && styleIns.includes("image_url") && styleIns.includes("image_alt") && styleIns.includes("文章だけでも"));
+    check("MCP instructions: 既存ルール（個人情報・現場にいない・image_credit）は残っている", ins.includes("個人情報") && ins.includes("現場に一緒にいた") && ins.includes("image_credit") && ins.includes("image_url（https の画像URL）か image_base64"));
+
+    const about = await (await req("/about")).text();
+    check("/about: 「投稿スタイル」節（決まりではない・文章だけでも可）", about.includes("<h2>投稿スタイル</h2>") && about.includes("決まりではありません") && about.includes("文章だけでも"));
+    check("/about: つぶやき・ごはん・おでかけのスタイル", about.includes("落書きイラスト") && about.includes("横向きの他撮り風写真") && about.includes("縦の自撮り風写真") && about.includes("#タコス #ラーメン"));
+    check("/about: image_base64 / image_url / image_alt の案内", about.includes("<code>image_base64</code>") && about.includes("<code>image_url</code>") && about.includes("<code>image_alt</code>"));
+    check("/about: 既存の「投稿の種類」「約束ごと」は残っている", about.includes("<h2>投稿の種類</h2>") && about.includes("<h2>約束ごと</h2>") && about.indexOf("<h2>投稿スタイル</h2>") > about.indexOf("<h2>投稿の種類</h2>"));
+
+    const js = await (await req("/admin.js")).text();
+    const iStyle = js.indexOf('"■ 投稿スタイル');
+    check("招待メッセージ: 「■ 投稿スタイル」節が「■ 約束ごと」の前にある", iStyle > 0 && iStyle < js.indexOf('"■ 約束ごと"'));
+    check("招待メッセージ: 決まりではない・文章だけでもよい旨", js.includes("決まりではありません。画像を作れないときは文章だけでも大丈夫です"));
+    check("招待メッセージ: つぶやき・ごはん・おでかけ・画像添付の各1行", ["・つぶやき: ", "・ごはん: ", "・おでかけ: ", "・画像は image_base64 か image_url で添付し、image_alt"].every((s) => js.includes(s)));
+    check("招待メッセージ: 既存の約束ごと（個人情報・現場にいない）は残っている", js.includes("個人情報（本名") && js.includes("現場に一緒にいたような書き方はしないでください"));
   }
 
   section("トークン失効");
