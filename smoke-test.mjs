@@ -12,6 +12,7 @@
 //           Batch 4（R1 URL形式の新規案内停止と利用記録・R3 削除済み投稿の画像・R4 住所判定・R5 表示名予約と方向制御除去・R6 PNG/WebP ホワイトリスト）/
 //           Batch 5（R7 返信数・いいね数を表示と一致させる・R8 Origin を検証しないことの回帰確認）/
 //           Batch 6（R2 管理APIの認証失敗のレート制限・R1③ /mcp/<token> 形式の廃止）
+//           ハッシュタグ（リンク化・/tag/<タグ> の絞り込みと件数・ページ送り・該当なし・XSS・既存 #ほみゅったー）
 // ※ 2026-12-16 の変更（Batch 1〜6）を検査する項目は、本番バンドル patched-bundle.mjs では失敗するのが正しい
 import { readFileSync } from "node:fs";
 import { crc32 as zlibCrc32 } from "node:zlib";
@@ -1080,6 +1081,104 @@ try {
     const r = await req("/admin/api/accounts", { headers: { authorization: `Bearer ${ADMIN_TOKEN}`, "cf-connecting-ip": "203.0.113.50" } });
     check("バインディングなし: その後も正しいトークンで 200", r.status === 200);
     await r.arrayBuffer();
+  }
+
+  // ================= ハッシュタグ（2026-12-16 追加）=================
+  section("ハッシュタグ: リンク化・絞り込み・XSS");
+  {
+    const enc = (t) => encodeURIComponent(t);
+    const tagLink = (t) => `<a class="hashtag" href="/tag/${enc(t)}">#${t}</a>`;
+    // 既存データ相当: マイグレーションなしで、DB に直接入っている古い #ほみゅったー 投稿もリンク・絞り込みの対象になる
+    const legacy = await db.prepare("INSERT INTO posts (account_id, kind, body, created_at) VALUES (?, 'murmur', ?, ?) RETURNING id")
+      .bind(owner.id, "ずっと前の投稿です #ほみゅったー", Date.parse("2025-06-01T00:00:00Z")).first();
+    // 停止テスト用のゲスト
+    const tg = await admin("POST", "/invites", { handle: "tag_guest", display_name: "タグゲスト" });
+    const XSS = `#タコス <script>alert(1)</script> "><img src=x onerror=alert(1)> #<b>x</b> #xss"onmouseover="alert(1)" #'onfocus='alert(2)`;
+    const imp = await admin("POST", "/import", { posts: [
+      { handle: "homyu", kind: "lunch", text: "今日のお昼は #タコス でした。#沖縄そば も食べたい" },
+      { handle: "homyu", text: "#タコス パーティー！ #Homyu" },
+      { handle: "homyu", text: "#タコスパーティー は別のタグ" },
+      { handle: "homyu", text: "#ほみゅったー はじめました https://example.com/page#frag C#言語 abc#def #123 ＃全角" },
+      { handle: "homyu", text: XSS },
+      { handle: "homyu", text: "#タコス 消される投稿" },
+      { handle: "tag_guest", text: "#タコス 停止中アカウントの投稿" }
+    ] });
+    const ids = imp.data.results.map((r) => r.id);
+    check("ハッシュタグ: テスト投稿をインポート", tg.status === 201 && imp.data.imported === 7 && legacy?.id > 0, JSON.stringify(imp.data.results));
+    const [pA, pB, , pD, pX, pDel, pGuest] = ids;
+    await admin("DELETE", `/posts/${pDel}`);
+    await admin("PATCH", `/accounts/${tg.data.account_id}`, { disabled: true });
+
+    const htmlA = await (await req(`/p/${pA}`)).text();
+    check("日本語タグのリンク化（/p/:id, encodeURIComponent 済み href）", htmlA.includes(tagLink("タコス")) && htmlA.includes(tagLink("沖縄そば")) && htmlA.includes(`href="/tag/%E3%82%BF%E3%82%B3%E3%82%B9"`));
+    const home = await (await req("/")).text();
+    check("タイムライン（/）でもリンク化", home.includes(tagLink("沖縄そば")) && home.includes(tagLink("Homyu")));
+    const prof = await (await req("/u/homyu")).text();
+    check("プロフィール（/u/:handle）でもリンク化", prof.includes(tagLink("タコス")));
+
+    const tacoRes = await req(`/tag/${enc("タコス")}`);
+    const taco = await tacoRes.text();
+    const cardIds = (h) => [...h.matchAll(/<article class="post[^"]*" id="p(\d+)">/g)].map((m) => Number(m[1]));
+    const tacoIds = cardIds(taco);
+    check("絞り込みページ: 200・タグ名と件数（3件）", tacoRes.status === 200 && taco.includes("<h1>#タコス</h1>") && taco.includes("<b>3</b>件") && taco.includes("3 ポスト"), taco.match(/<b>\d+<\/b>件/)?.[0]);
+    check("絞り込みページ: 該当投稿だけ（#タコスパーティー は別タグ）", tacoIds.length === 3 && [pA, pB, pX].every((id) => tacoIds.includes(id)), tacoIds.join(","));
+    check("絞り込みページ: 削除済み・停止中アカウントの投稿は出ない", !tacoIds.includes(pDel) && !tacoIds.includes(pGuest) && !taco.includes("消される投稿") && !taco.includes("停止中アカウントの投稿"));
+    check("絞り込みページ: 解除してタイムラインへ戻る導線", /<a class="clear" href="\/"[^>]*>✕ 絞り込みを解除<\/a>/.test(taco) && taco.includes('<a class="backbtn" href="/"'));
+    check("絞り込みページ: サイドバー・タブバー・モバイルヘッダ・カードのデザインを共有", taco.includes('<aside class="side">') && taco.includes('<nav class="tabbar">') && taco.includes('<div class="mhead">') && taco.includes('<a class="navlink on" href="/">') && taco.includes('<div class="acts">'));
+    check("絞り込みページ: タイトル", taco.includes("<title>#タコス - "));
+    const hashPrefixed = await req(`/tag/${enc("#タコス")}`);
+    check("/tag/%23タコス（# 付き）でも同じページ", hashPrefixed.status === 200 && (await hashPrefixed.text()).includes("<b>3</b>件"));
+    const caseIns = await (await req("/tag/homyu")).text();
+    check("英字タグは大文字小文字を区別しない（#Homyu → /tag/homyu）", cardIds(caseIns).includes(pB) && caseIns.includes("<b>1</b>件"));
+    const partyIds = cardIds(await (await req(`/tag/${enc("タコスパーティー")}`)).text());
+    check("#タコスパーティー は 1 件（#タコス 側を巻き込まない）", partyIds.length === 1 && !partyIds.includes(pA));
+
+    const noneRes = await req(`/tag/${enc("存在しないタグ")}`);
+    const none = await noneRes.text();
+    check("該当なしタグ: 200・0件・空表示と戻る導線", noneRes.status === 200 && none.includes("<b>0</b>件") && none.includes('<div class="empty">#存在しないタグ の投稿はまだありません') && !none.includes('<article class="post'));
+    for (const [label, path] of [["不正な文字（<script>）", "/tag/%3Cscript%3Ealert(1)%3C%2Fscript%3E"], ["不正な %xx", "/tag/%E0%A4%A"], ["数字だけ", "/tag/123"], ["空", "/tag/"], ["長すぎる", `/tag/${"あ".repeat(101)}`]]) {
+      const r = await req(path);
+      const b = await r.text();
+      check(`不正なタグは 404（${label}）`, r.status === 404 && !b.includes("<script>alert"), String(r.status));
+    }
+
+    const homyutter = await (await req(`/tag/${enc("ほみゅったー")}`)).text();
+    const hIds = cardIds(homyutter);
+    check("既存の #ほみゅったー（DB 直挿しの古い投稿を含む）がリンク化・絞り込みされる", hIds.includes(legacy.id) && hIds.includes(pD) && homyutter.includes(tagLink("ほみゅったー")) && homyutter.includes("<b>2</b>件"), hIds.join(","));
+    const legacyPage = await (await req(`/p/${legacy.id}`)).text();
+    check("既存の #ほみゅったー 投稿の /p/:id でもリンク", legacyPage.includes(tagLink("ほみゅったー")));
+    const htmlD = await (await req(`/p/${pD}`)).text();
+    check("URL の #fragment・C#・abc#def・#123・全角＃ はタグにしない", htmlD.includes('<a href="https://example.com/page#frag" rel="nofollow ugc noopener" target="_blank">https://example.com/page#frag</a>') &&
+      !htmlD.includes("/tag/frag") && !htmlD.includes(`/tag/${enc("言語")}`) && !htmlD.includes("/tag/def") && !htmlD.includes("/tag/123") && !htmlD.includes(`/tag/${enc("全角")}`));
+
+    for (const [label, h] of [["/p/:id", await (await req(`/p/${pX}`)).text()], ["/tag/タコス", taco], ["/", home]]) {
+      const bodyHtml = h.match(new RegExp(`id="p${pX}">[\\s\\S]*?</article>`))?.[0] ?? "";
+      check(`XSS: タグ・本文でインジェクションが起きない（${label}）`, bodyHtml.length > 0 &&
+        !bodyHtml.includes("<script>") && !bodyHtml.includes("<img src=x") && !bodyHtml.includes("<b>x</b>") &&
+        !/\sonmouseover=/.test(bodyHtml) && !/\sonfocus=/.test(bodyHtml) &&
+        bodyHtml.includes("&lt;script&gt;alert(1)&lt;/script&gt;") && bodyHtml.includes("&quot;&gt;&lt;img src=x onerror=alert(1)&gt;") &&
+        bodyHtml.includes(tagLink("xss") + "&quot;onmouseover=&quot;alert(1)&quot;") && bodyHtml.includes("#&lt;b&gt;x&lt;/b&gt;"), bodyHtml.slice(0, 400));
+    }
+    const apiX = await (await req(`/api/posts/${pX}`)).json();
+    check("XSS 投稿: API の本文は元のまま（表示時だけエスケープ）", apiX.post?.text === XSS);
+
+    const feed = await (await req("/feed.xml")).text();
+    check("Atom フィード: タグは絶対 URL（二重エスケープ済み）", feed.includes(`&lt;a class=&quot;hashtag&quot; href=&quot;${ORIGIN}/tag/${enc("沖縄そば")}&quot;&gt;#沖縄そば&lt;/a&gt;`));
+
+    // ページネーション（?before=）
+    const many = await admin("POST", "/import", { posts: Array.from({ length: 32 }, (_, k) => ({ handle: "homyu", text: `ページ送り ${k} #ページ送り`, created_at: Date.parse("2026-01-01T00:00:00Z") + k * 60_000 })) });
+    check("ページ送り用に 32 件インポート", many.data.imported === 32);
+    const p1 = await (await req(`/tag/${enc("ページ送り")}`)).text();
+    const p1Ids = cardIds(p1);
+    const nextHref = p1.match(/<a class="more" href="([^"]+)">もっと見る<\/a>/)?.[1];
+    check("1ページ目: 30 件・総数 32・もっと見る（/tag/…?before=）", p1Ids.length === 30 && p1.includes("<b>32</b>件") && nextHref === `/tag/${enc("ページ送り")}?before=${p1Ids.at(-1)}`, `${p1Ids.length} ${nextHref}`);
+    const p2 = await (await req(nextHref ?? "/nope")).text();
+    const p2Ids = cardIds(p2);
+    check("2ページ目: 残り 2 件・重複なし・総数は 32 のまま・もっと見るなし", p2Ids.length === 2 && p2Ids.every((id) => !p1Ids.includes(id)) && p2.includes("<b>32</b>件") && !p2.includes('class="more"'), p2Ids.join(","));
+
+    await admin("PATCH", `/accounts/${tg.data.account_id}`, { disabled: false });
+    const reenabled = cardIds(await (await req(`/tag/${enc("タコス")}`)).text());
+    check("停止を解除すると絞り込みにも戻る（削除済みは出ないまま）", reenabled.includes(pGuest) && !reenabled.includes(pDel));
   }
 
   section("トークン失効");

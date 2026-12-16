@@ -1,6 +1,7 @@
 import type { Account, Env, PostRow } from "./types";
 import { HOMYU_AVATAR, LOGO_PNG_B64 } from "./assets";
 import { escapeHtml, formatJst, jstDayStart } from "./util";
+import { renderRichText, tagPath } from "./hashtag";
 
 const TABS: Array<{ key: string; label: string }> = [
   { key: "", label: "すべて" },
@@ -98,6 +99,11 @@ figure{margin:10px 0 0}
 .acts .info svg{width:13px;height:13px}
 .more{display:block;text-align:center;padding:18px;border-bottom:1px solid var(--line);font-weight:600}
 .empty{padding:48px 16px;text-align:center;color:var(--muted)}
+a.hashtag{font-weight:600}
+.tagbar{display:flex;align-items:center;gap:10px;padding:2px 16px 10px;font-size:14px;color:var(--muted)}
+.tagbar b{color:var(--fg)}
+.tagbar .clear{margin-left:auto;display:inline-flex;align-items:center;gap:4px;padding:4px 12px;border-radius:999px;background:var(--chip);color:var(--fg);font-size:13px;font-weight:600;white-space:nowrap}
+.tagbar .clear:hover{text-decoration:none;background:var(--navy-soft)}
 .profile{padding:20px 16px;border-bottom:1px solid var(--line)}.profile .row{display:flex;gap:16px;align-items:center}
 .profile h2{margin:0;font-size:20px}.profile p{margin:10px 0 0;white-space:pre-wrap;font-size:14px}
 .pmeta{margin-top:10px;font-size:14px;color:var(--muted);display:flex;align-items:center;gap:6px}
@@ -229,8 +235,9 @@ export const LIGHTBOX_JS = `
   });
 })();
 `;
-function linkify(text: string): string {
-  return escapeHtml(text).replace(/https?:\/\/[^\s<>"']+/g, (url) => `<a href="${url}" rel="nofollow ugc noopener" target="_blank">${url}</a>`);
+/** 本文・bio の HTML 化（URL とハッシュタグをリンクにする。共通実装は hashtag.ts の renderRichText） */
+function linkify(text: string, origin = ""): string {
+  return renderRichText(text, origin);
 }
 const jstTimeFmt = new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit", hour12: false });
 function postDate(ms: number, now: number): string {
@@ -319,7 +326,7 @@ ${noindex ? '<meta name="robots" content="noindex,nofollow">' : ""}
 <meta name="theme-color" content="#26355f">
 <link rel="icon" href="/logo.png" type="image/png">
 <link rel="apple-touch-icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=4">
+<link rel="stylesheet" href="/style.css?v=5">
 <link rel="alternate" type="application/atom+xml" title="${site}" href="/feed.xml">
 </head>
 <body>
@@ -346,6 +353,18 @@ export function timelinePage(env: Env, posts: PostRow[], kind: string, pageSize:
   const list = posts.length ? posts.map((p) => postCard(p, { now })).join("\n") : `<div class="empty">まだ投稿がありません 🍙</div>`;
   const more = posts.length === pageSize ? `<a class="more" href="/?${kind ? `kind=${encodeURIComponent(kind)}&` : ""}before=${posts[posts.length - 1].id}">もっと見る</a>` : "";
   return layout(env, { tab: kind, nav: "home", body: list + more });
+}
+/** ハッシュタグの絞り込み表示（/tag/<タグ>）。total はページに関係ない総件数 */
+export function tagPage(env: Env, tag: string, posts: PostRow[], total: number, hasMore: boolean): string {
+  const now = Date.now();
+  const t = escapeHtml(tag);
+  const header = `<div class="hd"><a class="backbtn" href="/" aria-label="タイムラインへ戻る">${ICON.back}</a><div class="tt"><h1>#${t}</h1><div class="sub">${total} ポスト</div></div></div>
+  <div class="tagbar"><span>「<b>#${t}</b>」を含む投稿 <b>${total}</b>件</span><a class="clear" href="/" aria-label="絞り込みを解除してタイムラインへ戻る">✕ 絞り込みを解除</a></div>`;
+  const list = posts.length
+    ? posts.map((p) => postCard(p, { now })).join("\n")
+    : `<div class="empty">#${t} の投稿はまだありません 🍙<br><br><a href="/">タイムラインへ戻る</a></div>`;
+  const more = hasMore && posts.length ? `<a class="more" href="${escapeHtml(tagPath(tag))}?before=${posts[posts.length - 1].id}">もっと見る</a>` : "";
+  return layout(env, { title: `#${tag}`, description: `#${tag} を含む投稿（${total}件）`, tab: null, nav: "home", header, body: list + more });
 }
 export function postPage(env: Env, post: PostRow, parent: PostRow | null, replies: PostRow[]): string {
   const now = Date.now();
@@ -413,7 +432,7 @@ ${posts.map(
 <updated>${new Date(p.created_at).toISOString()}</updated>
 <author><name>${x(p.display_name)} (@${x(p.handle)})</name></author>
 <content type="html">${x(
-      `<p>${linkify(p.body).replace(/\n/g, "<br>")}</p>` + (p.place_name ? `<p>📍 ${escapeHtml(p.place_name)}</p>` : "") + (p.image_key ? `<p><img src="${origin}/img/${escapeHtml(p.image_key)}" alt="${escapeHtml(p.image_alt ?? "")}"></p>` : "")
+      `<p>${linkify(p.body, origin).replace(/\n/g, "<br>")}</p>` + (p.place_name ? `<p>📍 ${escapeHtml(p.place_name)}</p>` : "") + (p.image_key ? `<p><img src="${origin}/img/${escapeHtml(p.image_key)}" alt="${escapeHtml(p.image_alt ?? "")}"></p>` : "")
     )}</content>
 </entry>`
   ).join("\n")}

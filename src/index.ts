@@ -2,7 +2,8 @@ import { POST_KINDS, type Env, type PostKind } from "./types";
 import { handleMcp } from "./mcp";
 import { ADMIN_JS, adminPage, handleAdminApi } from "./admin";
 import { serveImage } from "./images";
-import { getAccountByHandle, getPost, getReplies, listPosts, publicAccount, toView } from "./service";
+import { getAccountByHandle, getPost, getReplies, listPosts, listTaggedPosts, publicAccount, toView } from "./service";
+import { isValidTag } from "./hashtag";
 import {
   CSS,
   LIGHTBOX_JS,
@@ -12,6 +13,7 @@ import {
   notFoundPage,
   postPage,
   profilePage,
+  tagPage,
   timelinePage
 } from "./pages";
 import { HttpError, clampInt, errorJson, json } from "./util";
@@ -121,6 +123,22 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
       env.DB.prepare("SELECT COUNT(DISTINCT place_name) AS n FROM posts WHERE account_id = ? AND place_name IS NOT NULL AND deleted_at IS NULL").bind(acc.id).first<{ n: number }>()
     ]);
     return html(env, profilePage(env, acc, rows, count?.n ?? 0, places?.n ?? 0, PAGE_SIZE));
+  }
+  // ハッシュタグの絞り込み（/tag/<encodeURIComponent したタグ>）。タグは本文から抽出するので DB の変更なし
+  if (m = path.match(/^\/tag\/([^/]+)$/)) {
+    let tag: string;
+    try {
+      tag = decodeURIComponent(m[1]);
+    } catch {
+      return html(env, notFoundPage(env), 404); // 不正な %xx は 500 ではなく 404
+    }
+    if (tag.startsWith("#")) tag = tag.slice(1); // /tag/%23タコス でも受ける
+    if (!isValidTag(tag)) return html(env, notFoundPage(env), 404);
+    const page = await listTaggedPosts(env, tag, {
+      limit: PAGE_SIZE,
+      before: clampInt(url.searchParams.get("before"), 0, Number.MAX_SAFE_INTEGER, 0) || null
+    });
+    return html(env, tagPage(env, tag, page.posts, page.total, page.hasMore));
   }
   if (path === "/about") return html(env, aboutPage(env, origin));
   if (path === "/feed.xml") {

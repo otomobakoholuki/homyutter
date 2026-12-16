@@ -2,6 +2,7 @@ import { POST_KINDS, type Account, type Env, type PostKind, type PostRow } from 
 import { RESERVED_DISPLAY_NAMES, assertNoPrivateInfo, displayNameKey, stripBidiControls, stripInvisibleForName } from "./privacy";
 import { decodeBase64Image, deleteImage, downloadImage, storeImage } from "./images";
 import { HttpError, clampInt, formatJst, jstDayStart, optHttpsUrl, optString } from "./util";
+import { hasHashtag, tagKey } from "./hashtag";
 
 const MAX_TEXT = 1000;
 
@@ -77,11 +78,21 @@ export interface ListQuery {
   /** PostKind または "guest"（ゲストの投稿だけ） */
   kind?: string | null;
   handle?: string | null;
+  /** この id の投稿だけ（ハッシュタグ絞り込み用。表示条件は通常のタイムラインと同じ） */
+  ids?: number[] | null;
 }
 
+/** タイムラインに表示してよい投稿の条件（削除済み・停止中アカウントの投稿を除く）。listPosts とタグ絞り込みで共通 */
+const VISIBLE_WHERE = ["p.deleted_at IS NULL", "a.disabled = 0"];
+
 export async function listPosts(env: Env, q: ListQuery): Promise<PostRow[]> {
-  const where = ["p.deleted_at IS NULL", "a.disabled = 0"];
+  const where = [...VISIBLE_WHERE];
   const binds: unknown[] = [];
+  if (q.ids) {
+    if (!q.ids.length) return [];
+    where.push(`p.id IN (${q.ids.map(() => "?").join(", ")})`);
+    binds.push(...q.ids);
+  }
   if (q.before) {
     where.push("p.id < ?");
     binds.push(q.before);
@@ -102,6 +113,37 @@ export async function listPosts(env: Env, q: ListQuery): Promise<PostRow[]> {
     .bind(...binds)
     .all<PostRow>();
   return results;
+}
+
+export interface TaggedPage {
+  posts: PostRow[];
+  /** タグを含む表示可能な投稿の総数（ページに関係なく） */
+  total: number;
+  /** before で次のページがあるか */
+  hasMore: boolean;
+}
+
+/**
+ * ハッシュタグを含む投稿（新しい順）。タグは本文から抽出するので DB の変更は不要。
+ * 1) 表示条件（VISIBLE_WHERE）＋本文に「#タグ」を含む投稿の id と本文だけを取り、
+ * 2) タグ単位で厳密に判定して（#タコス は #タコスパーティー に一致させない）件数とページを決め、
+ * 3) そのページの id だけを listPosts（通常のタイムラインと同じ SELECT・条件）で取り直す。
+ */
+export async function listTaggedPosts(env: Env, tag: string, q: { limit: number; before?: number | null }): Promise<TaggedPage> {
+  // SQLite の lower() は ASCII だけを小文字にする。tagKey も英字だけを小文字にするので一致する
+  const { results } = await env.DB.prepare(
+    `SELECT p.id, p.body FROM posts p JOIN accounts a ON a.id = p.account_id
+      WHERE ${VISIBLE_WHERE.join(" AND ")} AND instr(lower(p.body), ?) > 0
+      ORDER BY p.created_at DESC, p.id DESC`
+  )
+    .bind("#" + tagKey(tag))
+    .all<{ id: number; body: string }>();
+  const matched = results.filter((r) => hasHashtag(r.body, tag)).map((r) => r.id);
+  const limit = clampInt(q.limit, 1, 100, 30);
+  const rest = q.before ? matched.filter((id) => id < q.before!) : matched;
+  const pageIds = rest.slice(0, limit);
+  const posts = await listPosts(env, { ids: pageIds, limit });
+  return { posts, total: matched.length, hasMore: rest.length > limit };
 }
 
 export async function getPost(env: Env, id: number): Promise<PostRow | null> {
