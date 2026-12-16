@@ -161,6 +161,18 @@ export async function getReplies(env: Env, id: number): Promise<PostRow[]> {
   return results;
 }
 
+/** /profile の「自分のアカウントを選ぶ」一覧に出す公開情報だけの形 */
+export type MemberSummary = Pick<Account, "handle" | "display_name" | "role">;
+/**
+ * メンバー一覧（オーナー → ゲストの作成順）。停止中（disabled = 1）は出さない。
+ * 公開プロフィールに出ている列（handle / display_name / role）だけを読む
+ */
+export async function listMembers(env: Env): Promise<MemberSummary[]> {
+  const { results } = await env.DB.prepare(
+    "SELECT handle, display_name, role FROM accounts WHERE disabled = 0 ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END, created_at, id LIMIT 500"
+  ).all<MemberSummary>();
+  return results;
+}
 export async function getAccountByHandle(env: Env, handle: string): Promise<Account | null> {
   return env.DB.prepare("SELECT * FROM accounts WHERE handle = ? AND disabled = 0").bind(handle).first<Account>();
 }

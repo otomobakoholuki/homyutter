@@ -12,7 +12,8 @@
 //           Batch 4（R1 URL形式の新規案内停止と利用記録・R3 削除済み投稿の画像・R4 住所判定・R5 表示名予約と方向制御除去・R6 PNG/WebP ホワイトリスト）/
 //           Batch 5（R7 返信数・いいね数を表示と一致させる・R8 Origin を検証しないことの回帰確認）/
 //           Batch 6（R2 管理APIの認証失敗のレート制限・R1③ /mcp/<token> 形式の廃止）
-//           ハッシュタグ（リンク化・/tag/<タグ> の絞り込みと件数・ページ送り・該当なし・XSS・既存 #ほみゅったー）
+//           ハッシュタグ（リンク化・/tag/<タグ> の絞り込みと件数・ページ送り・該当なし・XSS・既存 #ほみゅったー）/
+//           自分のプロフィール（/profile のメンバー一覧・ナビのリンク・/u/:handle の設定ボタン・/profile.js の保存/移動/検証）
 // ※ 2026-12-16 の変更（Batch 1〜6）を検査する項目は、本番バンドル patched-bundle.mjs では失敗するのが正しい
 import { readFileSync } from "node:fs";
 import { crc32 as zlibCrc32 } from "node:zlib";
@@ -1179,6 +1180,168 @@ try {
     await admin("PATCH", `/accounts/${tg.data.account_id}`, { disabled: false });
     const reenabled = cardIds(await (await req(`/tag/${enc("タコス")}`)).text());
     check("停止を解除すると絞り込みにも戻る（削除済みは出ないまま）", reenabled.includes(pGuest) && !reenabled.includes(pDel));
+  }
+
+  // ================= 自分のプロフィール /profile（2026-12-16 追加）=================
+  section("自分のプロフィール: /profile・ナビ・設定ボタン");
+  {
+    const mp1 = await admin("POST", "/invites", { handle: "mp_active", display_name: "えらべるゲスト" });
+    const mp2 = await admin("POST", "/invites", { handle: "mp_stopped", display_name: "停止中ゲスト" });
+    await admin("PATCH", `/accounts/${mp2.data.account_id}`, { disabled: true });
+    // 表示名に HTML を含むアカウント（DB に直接入れる。表示時のエスケープを確認）
+    await db.prepare("INSERT INTO accounts (handle, display_name, role, created_at) VALUES ('mp_xss', ?, 'guest', ?)")
+      .bind(`<img src=x onerror=alert(1)>"'&`, Date.now()).run();
+    check("（前提）テスト用ゲストを作成・1人を停止", mp1.status === 201 && mp2.status === 201);
+
+    const pr = await req("/profile");
+    const prof = await pr.text();
+    check("/profile → 200 text/html", pr.status === 200 && (pr.headers.get("content-type") ?? "").startsWith("text/html"), String(pr.status));
+    check("/profile: セキュリティヘッダ（CSP script-src 'self' のまま・nosniff・noindex）",
+      (pr.headers.get("content-security-policy") ?? "").includes("script-src 'self';") && pr.headers.get("x-content-type-options") === "nosniff" && pr.headers.get("x-robots-tag") === "noindex, nofollow");
+    const memberHandles = [...prof.matchAll(/<a class="member" href="\/u\/([A-Za-z0-9_]+)" data-handle="\1">/g)].map((m) => m[1]);
+    check("/profile: メンバー一覧にオーナーとゲストが出る（オーナーが先頭）", memberHandles[0] === "homyu" && memberHandles.includes("mp_active") && memberHandles.includes("piyo_muse"), memberHandles.join(","));
+    check("/profile: 停止中のアカウントは一覧に出ない", !memberHandles.includes("mp_stopped") && !prof.includes("mp_stopped") && !prof.includes("停止中ゲスト"));
+    const activeCount = (await db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE disabled = 0").first()).n;
+    check("/profile: 一覧の人数 = 停止中でないアカウント数", memberHandles.length === activeCount && prof.includes(`メンバー ${activeCount}人`), `${memberHandles.length} / ${activeCount}`);
+    check("/profile: 表示名・handle はエスケープされる", prof.includes("&lt;img src=x onerror=alert(1)&gt;&quot;&#39;&amp;") && !prof.includes("<img src=x onerror"));
+    check("/profile: JS なしでも一覧はプロフィールへのリンク（href=/u/<handle>）", prof.includes('<a class="member" href="/u/mp_active" data-handle="mp_active">'));
+    check("/profile: 既定はリダイレクトするモード（data-change=0）", prof.includes('<div id="myprofile" data-change="0">'));
+    check("/profile: 直接入力欄・解除ボタン・エラー表示欄がある", prof.includes("data-myprof-form") && prof.includes('name="handle"') && prof.includes("data-myprof-clear") && prof.includes("data-myprof-err"));
+    check("/profile: /profile.js を読み込み、インライン script はない", prof.includes('<script src="/profile.js?v=1" defer></script>') && [...prof.matchAll(/<script\b[^>]*>/g)].every((m) => /\ssrc="\/[^"]*"/.test(m[0])));
+    check("/profile: ナビの「プロフィール」が選択状態", prof.includes('<a class="navlink on" href="/profile">'));
+
+    const ch = await req("/profile?change=1");
+    const chHtml = await ch.text();
+    check("/profile?change=1 → 200・リダイレクトしないモードで一覧を表示", ch.status === 200 && chHtml.includes('<div id="myprofile" data-change="1">') && chHtml.includes('href="/u/homyu" data-handle="homyu"') && chHtml.includes("自分のプロフィールを変更") && !chHtml.includes("mp_stopped"));
+    check("/profile?change=1: 現在の保存値の表示欄と解除ボタン", chHtml.includes("data-myprof-current") && chHtml.includes("data-myprof-current-handle") && chHtml.includes(">設定を解除</button>"));
+    const slash = await req("/profile/");
+    check("/profile/（末尾スラッシュ）も 200", slash.status === 200, String(slash.status));
+    await slash.arrayBuffer();
+    const sub = await req("/profile/homyu");
+    check("/profile/<何か> は 404（既存ルートと衝突しない）", sub.status === 404, String(sub.status));
+    await sub.arrayBuffer();
+    const postProf = await req("/profile", { method: "POST" });
+    check("POST /profile は 405（読むだけ）", postProf.status === 405, String(postProf.status));
+    await postProf.arrayBuffer();
+
+    // ナビ: PC サイドバー・モバイルタブバーとも /profile。/u/homyu 固定のナビは残っていない
+    for (const path of ["/", "/about", "/u/homyu", "/profile", `/p/${withAlt.out.post.id}`, "/nope"]) {
+      const h = await (await req(path)).text();
+      const side = h.match(/<aside class="side">[\s\S]*?<\/aside>/)?.[0] ?? "";
+      const bar = h.match(/<nav class="tabbar">[\s\S]*?<\/nav>/)?.[0] ?? "";
+      check(`${path}: ナビの「プロフィール」は /profile（PC・モバイル）`,
+        /<a class="navlink(?: on)?" href="\/profile">[^]*?<span>プロフィール<\/span><\/a>/.test(side) && /<a class="(?:on)?" href="\/profile">[^]*?<span>プロフィール<\/span><\/a>/.test(bar) && !side.includes('href="/u/homyu"') && !bar.includes('href="/u/homyu"'));
+    }
+
+    const up = await (await req("/u/mp_active")).text();
+    check("/u/<handle>: 「これを自分のプロフィールにする」ボタン（handle は data 属性）", up.includes('data-myprof-set="mp_active"') && up.includes('<button type="button" class="btn" data-myprof-save>これを自分のプロフィールにする</button>'));
+    check("/u/<handle>: 「自分のプロフィールに設定済み」表示と変更ページへのリンク", up.includes("自分のプロフィールに設定済み") && up.includes('<a href="/profile?change=1">'));
+    check("/u/<handle>: /profile.js を読み込む", up.includes('<script src="/profile.js?v=1" defer></script>'));
+    const upX = await (await req("/u/mp_xss")).text();
+    check("/u/<handle>: 表示名の HTML はエスケープ", !upX.includes("<img src=x onerror") && upX.includes('data-myprof-set="mp_xss"'));
+    const stoppedProf = await req("/u/mp_stopped");
+    check("停止中アカウントの /u/<handle> は 404 のまま", stoppedProf.status === 404);
+    await stoppedProf.arrayBuffer();
+    const homeHtml = await (await req("/")).text();
+    check("タイムラインでは /profile.js を読み込まない", !homeHtml.includes("/profile.js"));
+
+    const pjsRes = await req("/profile.js");
+    const pjs = await pjsRes.text();
+    let pjsParses = true;
+    try { new Function(pjs); } catch (e) { pjsParses = String(e); }
+    check("/profile.js → 200 text/javascript・構文エラーなし", pjsRes.status === 200 && (pjsRes.headers.get("content-type") ?? "").startsWith("text/javascript") && pjsParses === true, String(pjsParses));
+    check("/profile.js: localStorage キーは homyutter_my_handle・handle 形式で検証・innerHTML なし",
+      pjs.includes('"homyutter_my_handle"') && pjs.includes("/^[A-Za-z0-9_]{2,20}$/") && !pjs.includes("innerHTML"));
+
+    // ---- /profile.js の動作（簡易 DOM を vm で動かす。fetch は Miniflare の Worker に流す）----
+    const { runInNewContext } = await import("node:vm");
+    const el = (attrs = {}) => {
+      const ls = {};
+      return {
+        attrs: { ...attrs }, hidden: "hidden" in attrs, textContent: "", value: "", sel: {}, closestMap: {},
+        getAttribute(n) { return n in this.attrs ? this.attrs[n] : null; },
+        setAttribute(n, v) { this.attrs[n] = String(v); },
+        addEventListener(t, f) { (ls[t] ??= []).push(f); },
+        querySelector(s) { return this.sel[s] ?? null; },
+        closest(s) { return this.closestMap[s] ?? null; },
+        fire(t, extra = {}) { const ev = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, ...extra }; for (const f of ls[t] ?? []) f(ev); return ev; }
+      };
+    };
+    const KEY = "homyutter_my_handle";
+    function runJs({ change = false, saved, profileHandle } = {}) {
+      const store = new Map(saved === undefined ? [] : [[KEY, saved]]);
+      const localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
+      const location = { replaced: null, href: "", replace(u) { this.replaced = u; } };
+      const fetched = [];
+      const fetch = (u, init) => { fetched.push(u); return req(u, init); };
+      const d = {};
+      d.root = el({ "data-change": change ? "1" : "0" });
+      for (const k of ["current", "current-handle", "current-link", "msg", "err", "form", "form-wrap", "clear"]) {
+        d[k] = el(["current", "msg", "err", "form-wrap"].includes(k) ? { hidden: "" } : {});
+        d.root.sel[`[data-myprof-${k}]`] = d[k];
+      }
+      d.input = el();
+      d.form.sel.input = d.input;
+      d.box = el({ "data-myprof-set": profileHandle ?? "", hidden: "" });
+      for (const k of ["save", "done", "err"]) { d["box_" + k] = el(k === "save" ? {} : { hidden: "" }); d.box.sel[`[data-myprof-${k}]`] = d["box_" + k]; }
+      const document = {
+        getElementById: (id) => (id === "myprofile" && profileHandle === undefined ? d.root : null),
+        querySelector: (s) => (s === "[data-myprof-set]" && profileHandle !== undefined ? d.box : null)
+      };
+      runInNewContext(pjs, { window: { localStorage }, document, location, fetch });
+      const memberClick = (h) => { const a = el({ "data-handle": h }); a.closestMap["a[data-handle]"] = a; d.root.fire("click", { target: a }); };
+      const submit = async (v) => { d.input.value = v; const ev = d.form.fire("submit"); for (let i = 0; i < 50 && !location.href && d.err.hidden; i++) await new Promise((r) => setTimeout(r, 20)); return ev; };
+      return { store, location, fetched, d, memberClick, submit };
+    }
+
+    const r1 = runJs({ saved: "mp_active" });
+    check("JS: 保存済みなら /profile → /u/<handle> へ移動（replace）", r1.location.replaced === "/u/mp_active");
+    const r2 = runJs({ saved: "mp_active", change: true });
+    check("JS: ?change=1 なら移動せず、現在の保存値を表示", r2.location.replaced === null && r2.d.current.hidden === false && r2.d["current-handle"].textContent === "@mp_active" && r2.d["current-link"].attrs.href === "/u/mp_active" && r2.d["form-wrap"].hidden === false);
+    r2.d.clear.fire("click");
+    check("JS: 解除ボタンで localStorage から削除", !r2.store.has(KEY) && r2.d.current.hidden === true && r2.d.msg.hidden === false);
+    const r3 = runJs();
+    check("JS: 未保存なら移動せず一覧を表示（保存値の欄は隠す）", r3.location.replaced === null && r3.d.current.hidden === true && r3.d["form-wrap"].hidden === false);
+    r3.memberClick("mp_active");
+    check("JS: 一覧のアカウントをクリック → handle を保存（遷移はリンクにまかせる）", r3.store.get(KEY) === "mp_active");
+    const r3b = runJs();
+    r3b.memberClick("bad/handle");
+    check("JS: 形式外の data-handle は保存しない", !r3b.store.has(KEY));
+    for (const evil of ["//evil.example", "https://evil.example/", "javascript:alert(1)", "../admin", "a", "homyu/../../admin", "x".repeat(21), " homyu"]) {
+      const r = runJs({ saved: evil });
+      check(`JS: 形式外の保存値 ${JSON.stringify(evil).slice(0, 30)} では移動せず削除（オープンリダイレクト防止）`, r.location.replaced === null && !r.store.has(KEY));
+    }
+
+    const f1 = runJs();
+    const ev1 = await f1.submit("bad handle!");
+    check("JS: 直接入力が形式外 → エラー表示・保存しない・問い合わせない", ev1.defaultPrevented && f1.d.err.hidden === false && f1.d.err.textContent.includes("2〜20文字") && !f1.store.has(KEY) && f1.fetched.length === 0 && !f1.location.href);
+    const f1b = runJs();
+    await f1b.submit("<script>");
+    check("JS: 直接入力に記号 → エラー・保存しない", f1b.d.err.hidden === false && !f1b.store.has(KEY));
+    const f2 = runJs();
+    await f2.submit("  @mp_active ");
+    check("JS: 「@handle」入力は @ を除いて保存し、そのプロフィールへ移動", f2.store.get(KEY) === "mp_active" && f2.location.href === "/u/mp_active" && f2.fetched[0] === "/api/users/mp_active");
+    const f3 = runJs();
+    await f3.submit("nobody_here");
+    check("JS: 存在しない handle → エラー表示・保存しない", f3.d.err.hidden === false && f3.d.err.textContent.includes("見つかりません") && !f3.store.has(KEY) && !f3.location.href);
+    const f4 = runJs();
+    await f4.submit("mp_stopped");
+    check("JS: 停止中の handle は保存できない", f4.d.err.hidden === false && !f4.store.has(KEY) && !f4.location.href);
+
+    const b1 = runJs({ profileHandle: "mp_active" });
+    check("JS: プロフィールの設定ボタンを表示（未設定なら「設定済み」は隠す）", b1.d.box.hidden === false && b1.d.box_save.hidden === false && b1.d.box_done.hidden === true);
+    b1.d.box_save.fire("click");
+    check("JS: 「これを自分のプロフィールにする」→ 保存して「設定済み」表示", b1.store.get(KEY) === "mp_active" && b1.d.box_save.hidden === true && b1.d.box_done.hidden === false);
+    const b2 = runJs({ profileHandle: "mp_active", saved: "mp_active" });
+    check("JS: 保存済みのプロフィールでは「設定済み」を表示", b2.d.box_save.hidden === true && b2.d.box_done.hidden === false && b2.location.replaced === null);
+    const b3 = runJs({ profileHandle: "homyu", saved: "mp_active" });
+    check("JS: 別の人を保存中なら、このプロフィールではボタンを表示", b3.d.box_save.hidden === false && b3.d.box_done.hidden === true);
+    const b4 = runJs({ profileHandle: "x/y" });
+    check("JS: data 属性の handle が形式外ならボタンを出さない", b4.d.box.hidden === true);
+
+    await admin("PATCH", `/accounts/${mp2.data.account_id}`, { disabled: false });
+    const back = await (await req("/profile")).text();
+    check("停止を解除すると /profile の一覧に戻る", back.includes('data-handle="mp_stopped"'));
   }
 
   section("トークン失効");

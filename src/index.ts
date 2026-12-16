@@ -2,14 +2,16 @@ import { POST_KINDS, type Env, type PostKind } from "./types";
 import { handleMcp } from "./mcp";
 import { ADMIN_JS, adminPage, handleAdminApi } from "./admin";
 import { serveImage } from "./images";
-import { getAccountByHandle, getPost, getReplies, listPosts, listTaggedPosts, publicAccount, toView } from "./service";
+import { getAccountByHandle, getPost, getReplies, listMembers, listPosts, listTaggedPosts, publicAccount, toView } from "./service";
 import { isValidTag } from "./hashtag";
 import {
   CSS,
   LIGHTBOX_JS,
   LOGO_PNG,
+  MY_PROFILE_JS,
   aboutPage,
   atomFeed,
+  myProfilePage,
   notFoundPage,
   postPage,
   profilePage,
@@ -80,6 +82,8 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   }
   if (path === "/style.css") return new Response(CSS, { headers: { "content-type": "text/css; charset=utf-8", "cache-control": "public, max-age=86400" } });
   if (path === "/app.js") return new Response(LIGHTBOX_JS, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=86400" } });
+  if (path === "/profile.js")
+    return new Response(MY_PROFILE_JS, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=86400" } });
   if (path === "/logo.png" || path === "/favicon.ico")
     return new Response(LOGO_PNG, { headers: { "content-type": "image/png", "cache-control": "public, max-age=604800" } });
   if (path === "/robots.txt") {
@@ -123,6 +127,11 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
       env.DB.prepare("SELECT COUNT(DISTINCT place_name) AS n FROM posts WHERE account_id = ? AND place_name IS NOT NULL AND deleted_at IS NULL").bind(acc.id).first<{ n: number }>()
     ]);
     return html(env, profilePage(env, acc, rows, count?.n ?? 0, places?.n ?? 0, PAGE_SIZE));
+  }
+  // 自分のプロフィール選択。保存先はブラウザの localStorage で、サーバーはメンバー一覧（停止中を除く）を返すだけ（誰が見ても同じ内容）
+  if (path === "/profile") {
+    const members = await listMembers(env);
+    return html(env, myProfilePage(env, members, url.searchParams.get("change") === "1"));
   }
   // ハッシュタグの絞り込み（/tag/<encodeURIComponent したタグ>）。タグは本文から抽出するので DB の変更なし
   if (m = path.match(/^\/tag\/([^/]+)$/)) {

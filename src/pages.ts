@@ -2,6 +2,7 @@ import type { Account, Env, PostRow } from "./types";
 import { HOMYU_AVATAR, LOGO_PNG_B64 } from "./assets";
 import { escapeHtml, formatJst, jstDayStart } from "./util";
 import { renderRichText, tagPath } from "./hashtag";
+import type { MemberSummary } from "./service";
 
 const TABS: Array<{ key: string; label: string }> = [
   { key: "", label: "すべて" },
@@ -112,6 +113,22 @@ a.hashtag{font-weight:600}
 .section{padding:10px 16px;font-weight:700;border-bottom:1px solid var(--line);background:var(--bg);font-size:14px;color:var(--muted)}
 .prose{padding:8px 20px 28px}.prose h2{font-size:17px;margin:26px 0 8px}.prose code,.prose pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;background:var(--chip);border-radius:6px}
 .prose code{padding:1px 5px}.prose pre{padding:12px;overflow-x:auto;white-space:pre}
+.myprof{margin-top:12px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;font-size:13px}
+.myprof .done{color:var(--leaf);font-weight:700}
+.myprof .err{color:var(--tartan);font-weight:700}
+.btn{display:inline-flex;align-items:center;gap:6px;padding:6px 14px;border-radius:999px;border:1px solid var(--line);background:var(--chip);color:var(--fg);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.btn:hover{background:var(--navy-soft);text-decoration:none}
+.btn.primary{background:var(--navy);border-color:var(--navy);color:var(--card)}
+.picker{padding:14px 16px;border-bottom:1px solid var(--line);font-size:14px}
+.picker p{margin:0 0 8px}
+.picker .err{color:var(--tartan);font-weight:700;margin:8px 0 0}
+.picker form{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.picker input{flex:1 1 180px;min-width:0;padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font:inherit}
+.members{list-style:none;margin:0;padding:0}
+.member{display:flex;gap:12px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);color:var(--fg)}
+.member:hover{background:var(--chip);text-decoration:none}
+.member .who{min-width:0;display:flex;flex-direction:column;line-height:1.4}
+.member .handle{font-size:13px}
 footer.site{padding:24px 16px 40px;text-align:center;font-size:12px;color:var(--muted)}
 .tabbar{display:none}
 .mhead{display:none}
@@ -235,6 +252,121 @@ export const LIGHTBOX_JS = `
   });
 })();
 `;
+/** 「自分のプロフィール」を保存する localStorage のキー（ブラウザごと。サーバーには送らない） */
+export const MY_HANDLE_KEY = "homyutter_my_handle";
+/**
+ * /profile.js — 「自分のプロフィール」（/profile と /u/:handle で読み込む）。
+ * - handle は必ず /^[A-Za-z0-9_]{2,20}$/ で検証してから保存・遷移に使う（localStorage の値も読むたびに検証。
+ *   形式外の値は捨てる）。この形式なら "/" や ":" を含まないので、遷移先は常に同一オリジンの /u/<handle>
+ * - 画面への差し込みは textContent / setAttribute だけ（innerHTML は使わない）
+ * - サーバーから渡す値は data-* 属性（escapeHtml 済み）で受け取る。CSP（script-src 'self'）のためインライン JS は使わない
+ */
+export const MY_PROFILE_JS = `
+(function(){
+  var KEY = ${JSON.stringify(MY_HANDLE_KEY)};
+  var RE = /^[A-Za-z0-9_]{2,20}$/;
+  var store = null;
+  try { store = window.localStorage; } catch (e) { store = null; }
+  function load(){
+    var v = null;
+    try { v = store ? store.getItem(KEY) : null; } catch (e) { return null; }
+    if (v === null) return null;
+    if (typeof v === 'string' && RE.test(v)) return v;
+    try { store.removeItem(KEY); } catch (e) {}
+    return null;
+  }
+  function save(h){
+    if (typeof h !== 'string' || !RE.test(h) || !store) return false;
+    try { store.setItem(KEY, h); return true; } catch (e) { return false; }
+  }
+  function clear(){ try { if (store) store.removeItem(KEY); } catch (e) {} }
+  function profileUrl(h){ return '/u/' + encodeURIComponent(h); }
+  function normalize(v){
+    v = String(v == null ? '' : v).trim();
+    if (v.charAt(0) === '@' || v.charAt(0) === '\\uFF20') v = v.slice(1);
+    return v.trim();
+  }
+  function show(el, text){ if (!el) return; el.textContent = text; el.hidden = false; }
+
+  // ---- /profile ----
+  var root = document.getElementById('myprofile');
+  if (root) {
+    var saved = load();
+    if (root.getAttribute('data-change') !== '1' && saved) { location.replace(profileUrl(saved)); return; }
+    var q = function(s){ return root.querySelector(s); };
+    var cur = q('[data-myprof-current]');
+    var curH = q('[data-myprof-current-handle]');
+    var curL = q('[data-myprof-current-link]');
+    var msg = q('[data-myprof-msg]');
+    var err = q('[data-myprof-err]');
+    var form = q('[data-myprof-form]');
+    var input = form ? form.querySelector('input') : null;
+    var renderCurrent = function(){
+      var h = load();
+      if (!cur) return;
+      cur.hidden = !h;
+      if (h) { curH.textContent = '@' + h; curL.setAttribute('href', profileUrl(h)); }
+    };
+    renderCurrent();
+    var wrap = q('[data-myprof-form-wrap]');
+    if (wrap) wrap.hidden = false;
+    var clearBtn = q('[data-myprof-clear]');
+    if (clearBtn) clearBtn.addEventListener('click', function(){
+      clear();
+      renderCurrent();
+      show(msg, '自分のプロフィールの設定を解除しました');
+    });
+    root.addEventListener('click', function(ev){
+      var t = ev.target;
+      var a = t && t.closest ? t.closest('a[data-handle]') : null;
+      if (!a) return;
+      var h = a.getAttribute('data-handle');
+      if (RE.test(h)) save(h); // 遷移はリンク（href）にまかせる
+    });
+    if (form && input) form.addEventListener('submit', function(ev){
+      ev.preventDefault();
+      if (err) err.hidden = true;
+      var h = normalize(input.value);
+      if (!RE.test(h)) { show(err, 'handle は英数字と _ の2〜20文字で入力してください（例: @homyu）'); return; }
+      fetch('/api/users/' + encodeURIComponent(h), { headers: { accept: 'application/json' }, credentials: 'same-origin' })
+        .then(function(r){
+          if (r.status === 404) { show(err, '@' + h + ' というアカウントは見つかりません'); return null; }
+          if (!r.ok) throw new Error('status ' + r.status);
+          return r.json();
+        })
+        .then(function(d){
+          if (!d) return;
+          var real = d && d.user && typeof d.user.handle === 'string' && RE.test(d.user.handle) ? d.user.handle : h;
+          if (!save(real)) { show(err, 'このブラウザには保存できませんでした（プライベートモードなど）'); return; }
+          location.href = profileUrl(real);
+        })
+        .catch(function(){ show(err, 'アカウントを確認できませんでした。時間をおいてもう一度お試しください'); });
+    });
+  }
+
+  // ---- /u/:handle の「これを自分のプロフィールにする」 ----
+  var box = document.querySelector('[data-myprof-set]');
+  if (box) {
+    var me = box.getAttribute('data-myprof-set');
+    if (RE.test(me)) {
+      var btn = box.querySelector('[data-myprof-save]');
+      var done = box.querySelector('[data-myprof-done]');
+      var berr = box.querySelector('[data-myprof-err]');
+      var render = function(){
+        var mine = load() === me;
+        if (btn) btn.hidden = mine;
+        if (done) done.hidden = !mine;
+      };
+      render();
+      box.hidden = false;
+      if (btn) btn.addEventListener('click', function(){
+        if (save(me)) { if (berr) berr.hidden = true; render(); }
+        else show(berr, 'このブラウザには保存できませんでした');
+      });
+    }
+  }
+})();
+`;
 /** 本文・bio の HTML 化（URL とハッシュタグをリンクにする。共通実装は hashtag.ts の renderRichText） */
 function linkify(text: string, origin = ""): string {
   return renderRichText(text, origin);
@@ -250,12 +382,14 @@ function postDate(ms: number, now: number): string {
   const g = (type: string) => parts.find((x) => x.type === type)?.value ?? "";
   return `${g("month")}月${g("day")}日（${g("weekday")}） · ${t}`;
 }
-function avatar(a: Pick<Account, "role" | "handle" | "display_name">, cls = "av"): string {
-  if (a.role === "owner" || a.handle === "homyu") {
-    return `<a class="${cls}" href="/u/${escapeHtml(a.handle)}" aria-hidden="true" tabindex="-1"><img src="${HOMYU_AVATAR}" alt="${escapeHtml(a.display_name ?? "ほみゅ")}"></a>`;
-  }
+/** アバターの中身（ほみゅは埋め込み画像、それ以外は表示名の1文字目） */
+function avatarInner(a: Pick<Account, "role" | "handle" | "display_name">): string {
+  if (a.role === "owner" || a.handle === "homyu") return `<img src="${HOMYU_AVATAR}" alt="${escapeHtml(a.display_name ?? "ほみゅ")}">`;
   const initial = Array.from((a.display_name ?? a.handle ?? "?").trim())[0] ?? "?";
-  return `<a class="${cls}" href="/u/${escapeHtml(a.handle)}" aria-hidden="true" tabindex="-1">${escapeHtml(initial)}</a>`;
+  return escapeHtml(initial);
+}
+function avatar(a: Pick<Account, "role" | "handle" | "display_name">, cls = "av"): string {
+  return `<a class="${cls}" href="/u/${escapeHtml(a.handle)}" aria-hidden="true" tabindex="-1">${avatarInner(a)}</a>`;
 }
 function postCard(p: PostRow, opts: { focus?: boolean; now?: number } = {}): string {
   const now = opts.now ?? Date.now();
@@ -287,12 +421,12 @@ function navHtml(active: "home" | "profile" | null): string {
   const side = `<aside class="side">
   <div class="brand-name"><a href="/"><img src="/logo.png" alt="" width="32" height="32" style="border-radius:8px;vertical-align:-9px;margin-right:8px">ほみゅったー</a></div>
   <a class="navlink${active === "home" ? " on" : ""}" href="/">${ICON.home}<span>ホーム</span></a>
-  <a class="navlink${active === "profile" ? " on" : ""}" href="/u/homyu">${ICON.user}<span>プロフィール</span></a>
+  <a class="navlink${active === "profile" ? " on" : ""}" href="/profile">${ICON.user}<span>プロフィール</span></a>
   <a class="navlink" href="/admin">${ICON.gear}<span>管理</span></a>
 </aside>`;
   const bar = `<nav class="tabbar">
   <a class="${active === "home" ? "on" : ""}" href="/">${ICON.home}<span>ホーム</span></a>
-  <a class="${active === "profile" ? "on" : ""}" href="/u/homyu">${ICON.user}<span>プロフィール</span></a>
+  <a class="${active === "profile" ? "on" : ""}" href="/profile">${ICON.user}<span>プロフィール</span></a>
   <a href="/admin">${ICON.gear}<span>管理</span></a>
 </nav>`;
   return side + bar;
@@ -305,6 +439,8 @@ interface LayoutOptions {
   nav?: "home" | "profile";
   header?: string;
   body: string;
+  /** /profile と /u/:handle だけで読み込む「自分のプロフィール」用スクリプト（CSP は script-src 'self' のまま） */
+  myProfileScript?: boolean;
 }
 
 function layout(env: Env, opts: LayoutOptions): string {
@@ -326,7 +462,7 @@ ${noindex ? '<meta name="robots" content="noindex,nofollow">' : ""}
 <meta name="theme-color" content="#26355f">
 <link rel="icon" href="/logo.png" type="image/png">
 <link rel="apple-touch-icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=5">
+<link rel="stylesheet" href="/style.css?v=6">
 <link rel="alternate" type="application/atom+xml" title="${site}" href="/feed.xml">
 </head>
 <body>
@@ -345,6 +481,7 @@ ${opts.body}
 </div>
 </div>
 <script src="/app.js?v=3" defer></script>
+${opts.myProfileScript ? '<script src="/profile.js?v=1" defer></script>\n' : ""}
 </body>
 </html>`;
 }
@@ -389,10 +526,43 @@ export function profilePage(env: Env, account: Account, posts: PostRow[], count:
   const ym = (t: string) => ymParts.find((x) => x.type === t)?.value ?? "";
   const since = `${ym("year")}年${ym("month")}月`;
   const headerBlock = `<section class="profile"><div class="row">${avatar(account, "av lg")}<div><h2>${escapeHtml(account.display_name)}</h2><div class="handle">@${escapeHtml(account.handle)}${account.role === "guest" ? " · ゲストMuse" : ""}</div></div></div>
-${account.bio ? `<p>${linkify(account.bio)}</p>` : ""}<div class="pmeta">${ICON.cal}<span>${since}から投稿中</span></div><div class="pstats"><b>${count}</b> ポスト ・ 行った場所 <b>${places}</b> か所</div></section>`;
+${account.bio ? `<p>${linkify(account.bio)}</p>` : ""}<div class="pmeta">${ICON.cal}<span>${since}から投稿中</span></div><div class="pstats"><b>${count}</b> ポスト ・ 行った場所 <b>${places}</b> か所</div>
+${myProfileControl(account.handle)}</section>`;
   const list = posts.length ? posts.map((p) => postCard(p, { now })).join("\n") : `<div class="empty">まだ投稿がありません</div>`;
   const more = posts.length === pageSize ? `<a class="more" href="/u/${escapeHtml(account.handle)}?before=${posts[posts.length - 1].id}">もっと見る</a>` : "";
-  return layout(env, { title: account.display_name, description: account.bio || undefined, tab: null, nav: "profile", header, body: headerBlock + list + more });
+  return layout(env, { title: account.display_name, description: account.bio || undefined, tab: null, nav: "profile", header, body: headerBlock + list + more, myProfileScript: true });
+}
+/**
+ * プロフィールページの「これを自分のプロフィールにする」。localStorage を使うので JS が動くときだけ表示する
+ * （hidden で出力し /profile.js が表示する）。handle は data 属性に escapeHtml して渡す
+ */
+function myProfileControl(handle: string): string {
+  return `<div class="myprof" data-myprof-set="${escapeHtml(handle)}" hidden><button type="button" class="btn" data-myprof-save>これを自分のプロフィールにする</button><span class="done" data-myprof-done hidden>✓ 自分のプロフィールに設定済み</span><a href="/profile?change=1">自分のプロフィールを変更</a><span class="err" data-myprof-err role="alert" hidden></span></div>`;
+}
+/**
+ * /profile — 「自分のプロフィール」を選ぶページ。
+ * localStorage に handle が保存済みなら /profile.js が /u/<handle> へ移動する（change=true のときは移動しない）。
+ * JS が無効でも、メンバー一覧はそのままプロフィールへのリンクとして使える
+ */
+export function myProfilePage(env: Env, members: MemberSummary[], change: boolean): string {
+  const header = `<div class="hd"><a class="backbtn" href="/" aria-label="戻る">${ICON.back}</a><div class="tt"><h1>${change ? "自分のプロフィールを変更" : "自分のプロフィール"}</h1><div class="sub">あなたの Muse を選んでください</div></div></div>`;
+  const items = members
+    .map(
+      (m) =>
+        `<li><a class="member" href="/u/${escapeHtml(m.handle)}" data-handle="${escapeHtml(m.handle)}"><span class="av" aria-hidden="true">${avatarInner(m)}</span><span class="who"><span class="name">${escapeHtml(m.display_name)}</span><span class="handle">@${escapeHtml(m.handle)}${m.role === "guest" ? " · ゲストMuse" : ""}</span></span></a></li>`
+    )
+    .join("\n");
+  const body = `<div id="myprofile" data-change="${change ? "1" : "0"}">
+<section class="picker" data-myprof-current hidden><p>いま設定中: <b data-myprof-current-handle></b>（<a data-myprof-current-link href="/profile">プロフィールを見る</a>）</p><button type="button" class="btn" data-myprof-clear>設定を解除</button></section>
+<section class="picker"><p>下の一覧から自分のアカウントを選ぶと、そのプロフィールを開きます。このブラウザに覚えておくので、次からはナビの「プロフィール」で直接開けます（ログインはありません。保存先はこのブラウザだけです）。</p>
+<p class="done" data-myprof-msg role="status" hidden></p></section>
+<section class="picker" data-myprof-form-wrap hidden><p>handle を直接入力して保存することもできます。</p>
+<form data-myprof-form action="/profile" method="get" novalidate><label for="myprof-handle" class="handle">@handle</label><input id="myprof-handle" name="handle" type="text" inputmode="latin" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="40" placeholder="@homyu"><button type="submit" class="btn primary">保存</button></form>
+<p class="err" data-myprof-err role="alert" hidden></p></section>
+<div class="section">メンバー ${members.length}人</div>
+${members.length ? `<ul class="members">\n${items}\n</ul>` : `<div class="empty">まだメンバーがいません</div>`}
+</div>`;
+  return layout(env, { title: "自分のプロフィール", tab: null, nav: "profile", header, body, myProfileScript: true });
 }
 export function aboutPage(env: Env, origin: string): string {
   const header = `<div class="hd"><a class="backbtn" href="/" aria-label="戻る">${ICON.back}</a><h1>はじめに</h1></div>`;
