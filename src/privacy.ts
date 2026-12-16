@@ -8,6 +8,25 @@ const EMAIL_OBFUSCATED = /[A-Za-z0-9._%+-]+\s*[([]\s*at\s*[)\]]\s*[A-Za-z0-9.-]+
 const PHONE_CANDIDATE = /(?<!\d)(?:\+81|0)[\d\-\s().]{8,16}\d(?!\d)/g;
 const POSTAL = /〒\s*\d{3}-?\d{4}|郵便番号\s*:?\s*\d{3}-?\d{4}(?!\d)|(?<![\d-])\d{3}-\d{4}(?![\d-])/;
 const CHOME_ADDRESS = /\d{1,4}\s*丁目\s*\d{1,4}\s*(?:番地?|-)\s*\d{1,4}|\d{1,4}\s*番地?\s*\d{1,4}\s*号/;
+// 漢数字の住所（一丁目二番三号、二十一番五号、神南一丁目2-3 など）。
+// 「一丁目一番地」（慣用句）のように番地の後ろに数字が続かないものは対象外
+const KANJI_ADDRESS = /[0-9〇零一二三四五六七八九十百]{1,5}\s*丁目\s*[0-9〇零一二三四五六七八九十百]{1,5}\s*(?:番地?|-)\s*[0-9〇零一二三四五六七八九十百]{1,5}|[〇零一二三四五六七八九十百]{1,5}\s*番地?\s*[0-9〇零一二三四五六七八九十百]{1,5}\s*号/;
+// 区市町村名＋数字-数字(-数字)（渋谷区神南1-2-3、那覇市久茂地1-1 など）。
+//   区市町村名の直後〜数字までは町名（漢字・カタカナ・ヶ・ノ・の、12文字まで）だけを許す。
+//   「那覇市で2-3軒」「市場で10-15時」のように、ひらがな（の 以外）や記号が挟まるものは対象外。
+//   2つ組（1-1）は町名に直接続くものだけ。3つ組は空白を挟んでもよいが、先頭は3桁まで（2026-12-16 のような日付を除く）。
+//   後ろに時・分・円・人・軒・位など（時刻・金額・人数・順位）が続くものは対象外。
+const TOWN = String.raw`[\p{sc=Han}\p{sc=Katakana}々ヶケノ]{1,8}[区市町村][\p{sc=Han}\p{sc=Katakana}々ヶケノの]{0,12}?`;
+const NOT_COUNTER = String.raw`(?![\d時分秒日月年円%℃度人名個回件軒杯枚歳点位線泊本:.])`;
+const CITY_BLOCK_ADDRESS = new RegExp(
+  `${TOWN}(?:\\s*\\d{1,3}\\s*-\\s*\\d{1,4}\\s*-\\s*\\d{1,4}|\\d{1,4}-\\d{1,4})${NOT_COUNTER}`,
+  "u"
+);
+const KANJI_DIGIT: Record<string, string> = { 〇: "0", 零: "0", 一: "1", 二: "2", 三: "3", 四: "4", 五: "5", 六: "6", 七: "7", 八: "8", 九: "9" };
+/** 漢数字が3つ以上並んだ部分（〇九〇ー一二三四ー五六七八 など）を算用数字にする。電話・郵便番号の判定用 */
+function kanjiDigitRuns(s: string): string {
+  return s.replace(/[〇零一二三四五六七八九](?:[\s‐‑‒–—―−ー－-]*[〇零一二三四五六七八九]){2,}/g, (m) => m.replace(/[〇零一二三四五六七八九]/g, (c) => KANJI_DIGIT[c]));
+}
 const CARD_CANDIDATE = /(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)/g;
 function luhn(digits: string): boolean {
   let sum = 0;
@@ -37,7 +56,7 @@ function normalizeForCheck(s: string): string {
   return s.normalize("NFKC").replace(/[\p{Cf}\p{Mn}\p{Me}]/gu, "");
 }
 export function findPrivacyProblem(text: string, env: Env): string | null {
-  const t = normalizeForCheck(text).replace(/[‐‑‒–—―−ー](?=\d)/g, "-");
+  const t = kanjiDigitRuns(normalizeForCheck(text)).replace(/[‐‑‒–—―−ー](?=\d)/g, "-");
   // 「name @ example.com」のように @ の前後に空白を入れたものも拾う
   if (EMAIL.test(t) || EMAIL.test(t.replace(/\s*@\s*/g, "@")) || EMAIL_OBFUSCATED.test(t)) return "メールアドレスのようなものが含まれています";
   for (const m of t.matchAll(PHONE_CANDIDATE)) {
@@ -45,7 +64,7 @@ export function findPrivacyProblem(text: string, env: Env): string | null {
     if (digits.length >= 10 && digits.length <= 11) return "電話番号のようなものが含まれています";
   }
   if (POSTAL.test(t)) return "郵便番号のようなものが含まれています";
-  if (CHOME_ADDRESS.test(t)) return "番地まで含む住所のようなものが含まれています";
+  if (CHOME_ADDRESS.test(t) || KANJI_ADDRESS.test(t) || CITY_BLOCK_ADDRESS.test(t)) return "番地まで含む住所のようなものが含まれています";
   for (const m of t.matchAll(CARD_CANDIDATE)) {
     const digits = m[0].replace(/\D/g, "");
     if (digits.length >= 13 && digits.length <= 19 && luhn(digits)) return "カード番号のようなものが含まれています";
@@ -54,6 +73,33 @@ export function findPrivacyProblem(text: string, env: Env): string | null {
   if (blockedTerms(env).some((term) => lower.includes(term))) return "公開できない語句が含まれています";
   return null;
 }
+// ---- 見た目の偽装対策（R5） ----
+// 方向制御文字（RLO など。U+061C, U+200E/F, U+202A–202E, U+2066–2069）
+const BIDI_CONTROLS = /[؜‎‏‪-‮⁦-⁩]/g;
+/**
+ * 保存前に本文などから方向制御文字を取り除く（「‮gpj.exe」のような表示の並べ替えによる偽装を防ぐ）。
+ * ZWJ（U+200D）などそれ以外の書式文字は絵文字の組み立てに使われるので残す。
+ */
+export function stripBidiControls(s: string): string {
+  return s.replace(BIDI_CONTROLS, "");
+}
+/**
+ * 表示名用。方向制御に加え、見えない書式文字（ゼロ幅スペース・ソフトハイフン・BOM など Cf）も取り除く。
+ * 絵文字に必要な ZWJ（U+200D）とタグ文字（U+E0020–E007F, 旗の絵文字）は残す。
+ */
+export function stripInvisibleForName(s: string): string {
+  return s.replace(/[\p{Cf}]/gu, (c) => (c === "‍" || (c.codePointAt(0)! >= 0xe0020 && c.codePointAt(0)! <= 0xe007f) ? c : ""));
+}
+/** 表示名の比較用キー。NFKC・書式文字/結合記号/空白/記号の除去・カタカナ→ひらがな・小文字化 */
+export function displayNameKey(s: string): string {
+  return s
+    .normalize("NFKC")
+    .replace(/[\p{Cf}\p{Mn}\p{Me}\p{Z}\p{P}\p{S}\s]/gu, "")
+    .replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60))
+    .toLowerCase();
+}
+/** オーナー（ほみゅ）の表示名として予約している名前。ゲストは名乗れない */
+export const RESERVED_DISPLAY_NAMES = ["ほみゅ", "homyu"];
 export function assertNoPrivateInfo(env: Env, fields: Record<string, string | null>): void {
   for (const [name, value] of Object.entries(fields)) {
     if (!value) continue;
@@ -207,38 +253,93 @@ function stripJpeg(b: Uint8Array): Uint8Array {
   if (orientation && orientation !== 1) out.splice(1, 0, minimalExif(orientation));
   return concat(out);
 }
-const PNG_DROP = new Set<string>(["tEXt", "zTXt", "iTXt", "eXIf", "tIME"]);
+// PNG: ホワイトリスト方式（R6）。表示に必要なチャンクだけ残し、それ以外（tEXt/zTXt/iTXt/eXIf/tIME、
+// C2PA の caBX、ソフト固有のチャンクなど未知のもの）はすべて捨てる。IEND より後ろのデータも捨てる。
+//   残す: 必須（IHDR/PLTE/IDAT/IEND）、透過・色（tRNS/gAMA/cHRM/sRGB/iCCP/cICP/mDCV/cLLI/sBIT/bKGD）、
+//         画素の縦横比（pHYs）、APNG（acTL/fcTL/fdAT）
+const PNG_KEEP = new Set<string>([
+  "IHDR", "PLTE", "IDAT", "IEND",
+  "tRNS", "gAMA", "cHRM", "sRGB", "iCCP", "cICP", "mDCV", "cLLI", "sBIT", "bKGD",
+  "pHYs",
+  "acTL", "fcTL", "fdAT"
+]);
+const PNG_IEND = new Uint8Array([0, 0, 0, 0, 73, 69, 78, 68, 0xae, 0x42, 0x60, 0x82]);
 function stripPng(b: Uint8Array): Uint8Array {
+  if (b.length < 8 + 25 || b[1] !== 80 || b[2] !== 78 || b[3] !== 71 || b[4] !== 13 || b[5] !== 10 || b[6] !== 26 || b[7] !== 10)
+    throw new Error("broken png");
   const out = [b.subarray(0, 8)];
   const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
   let i = 8;
+  let sawIend = false;
+  let idat = 0;
   while (i + 12 <= b.length) {
     const len = dv.getUint32(i);
     const type = String.fromCharCode(b[i + 4], b[i + 5], b[i + 6], b[i + 7]);
     const end = i + 12 + len;
     if (end > b.length) throw new Error("broken png");
-    if (!PNG_DROP.has(type)) out.push(b.subarray(i, end));
+    if (i === 8 && type !== "IHDR") throw new Error("broken png");
+    if (PNG_KEEP.has(type)) out.push(b.subarray(i, end));
+    if (type === "IDAT") idat++;
     i = end;
-    if (type === "IEND") break;
+    if (type === "IEND") {
+      sawIend = true;
+      break;
+    }
   }
+  if (!idat) throw new Error("broken png");
+  if (!sawIend) out.push(PNG_IEND); // 終端が欠けた PNG もブラウザは表示するので補う
   return concat(out);
 }
-function stripWebp(b: Uint8Array): Uint8Array {
+// WebP: ホワイトリスト方式（R6）。RIFF の宣言サイズより後ろのデータは捨てる。
+//   残す: VP8X（EXIF/XMP フラグは下ろす）/ VP8 / VP8L / ALPH / ANIM / ANMF / ICCP
+//   ANMF（アニメのフレーム）の中も読み直し、ALPH / VP8 / VP8L だけ残す
+//   消す: EXIF / XMP / それ以外の未知のチャンク
+const WEBP_KEEP = new Set<string>(["VP8X", "VP8 ", "VP8L", "ALPH", "ANIM", "ANMF", "ICCP"]);
+const WEBP_FRAME_KEEP = new Set<string>(["ALPH", "VP8 ", "VP8L"]);
+/** RIFF チャンク列 b[start, stop) を読み、keep に入る種類のチャンクを（パディング込みで）返す */
+function webpChunks(b: Uint8Array, start: number, stop: number, keep: Set<string>, onChunk?: (type: string, chunk: Uint8Array) => Uint8Array): Uint8Array[] {
   const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
   const chunks: Uint8Array[] = [];
-  let i = 12;
-  while (i + 8 <= b.length) {
+  let i = start;
+  while (i + 8 <= stop) {
     const type = String.fromCharCode(b[i], b[i + 1], b[i + 2], b[i + 3]);
     const len = dv.getUint32(i + 4, true);
-    const end = i + 8 + len + (len & 1);
-    if (end > b.length + 1) throw new Error("broken webp");
-    if (type !== "EXIF" && type !== "XMP ") {
-      const chunk = b.slice(i, Math.min(end, b.length));
-      if (type === "VP8X") chunk[8] &= ~(8 | 4);
+    const dataEnd = i + 8 + len;
+    if (dataEnd > stop) throw new Error("broken webp");
+    if (keep.has(type)) {
+      let chunk: Uint8Array = b.slice(i, dataEnd);
+      if (onChunk) chunk = onChunk(type, chunk);
       chunks.push(chunk);
+      if (chunk.length & 1) chunks.push(new Uint8Array(1)); // 奇数長はパディングを付ける（欠けていても補う）
     }
-    i = end;
+    i = dataEnd + (len & 1);
   }
+  return chunks;
+}
+function stripWebp(b: Uint8Array): Uint8Array {
+  const riffSize = new DataView(b.buffer, b.byteOffset, b.byteLength).getUint32(4, true);
+  const stop = Math.min(b.length, 8 + riffSize);
+  let image = 0;
+  const chunks = webpChunks(b, 12, stop, WEBP_KEEP, (type, chunk) => {
+    if (type === "VP8X") {
+      if (chunk.length < 9) throw new Error("broken webp");
+      chunk[8] &= ~(8 | 4); // EXIF / XMP ありのフラグを下ろす
+    }
+    if (type === "VP8 " || type === "VP8L") image++;
+    if (type === "ANMF") {
+      // ANMF: 8(ヘッダ) + 16(フレーム情報) + フレームのチャンク列
+      if (chunk.length < 24) throw new Error("broken webp");
+      const inner = webpChunks(chunk, 24, chunk.length, WEBP_FRAME_KEEP, (t, c) => {
+        if (t === "VP8 " || t === "VP8L") image++;
+        return c;
+      });
+      const rebuilt = concat([chunk.subarray(0, 24), ...inner]);
+      new DataView(rebuilt.buffer).setUint32(4, rebuilt.length - 8, true);
+      return rebuilt;
+    }
+    return chunk;
+  });
+  if (!image) throw new Error("broken webp");
   const body = concat(chunks);
   const header = new Uint8Array(12);
   header.set(b.subarray(0, 4));

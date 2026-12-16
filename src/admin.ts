@@ -1,6 +1,6 @@
 import type { Account, Env } from "./types";
 import { isAdmin } from "./auth";
-import { createPost, dailyLimit, type CreatePostInput } from "./service";
+import { assertDisplayNameAllowed, createPost, dailyLimit, optCleanString, optDisplayName, type CreatePostInput } from "./service";
 import { HttpError, clampInt, errorJson, json, newToken, optString, randomId, sha256Hex } from "./util";
 
 // 管理API（/admin/api/*）。ADMIN_TOKEN シークレットでのみ認証。
@@ -16,7 +16,8 @@ function connectInfo(origin: string, token: string) {
     token,
     mcp_url: `${origin}/mcp`,
     mcp_header: `Authorization: Bearer ${token}`,
-    mcp_url_with_token: `${origin}/mcp/${token}`,
+    // /mcp/<token>（URL にトークンを入れる形）は 2026-12-16 から新規には案内しない（SECURITY-REVIEW R1）。
+    // 既存の接続のために URL 形式そのものは当面使える
     note: "このトークンは今しか表示されません。友だちに安全な方法で渡してください。"
   };
 }
@@ -43,7 +44,7 @@ async function adminApi(request: Request, env: Env, path: string): Promise<Respo
            FROM accounts a ORDER BY a.role DESC, a.id`
       ).all();
       const { results: tokens } = await env.DB.prepare(
-        "SELECT id, account_id, token_hint, label, created_at, last_used_at, revoked_at FROM tokens ORDER BY id"
+        "SELECT id, account_id, token_hint, label, created_at, last_used_at, url_last_used_at, revoked_at FROM tokens ORDER BY id"
       ).all();
       // defaults は管理画面の招待文テンプレート用（サイト名・接続先・既定の投稿上限）。秘密の値は含めない
       const defaults = {
@@ -57,14 +58,15 @@ async function adminApi(request: Request, env: Env, path: string): Promise<Respo
     }
     if (m === "POST" && path === "/invites") {
       const label = optString(body.label, "label", 60) ?? "";
-      const displayName = optString(body.display_name, "display_name", 30) ?? "ゲスト";
+      const displayName = optDisplayName(body.display_name, "display_name", 30) ?? "ゲスト";
+      await assertDisplayNameAllowed(env, "guest", displayName);
       const handle = optString(body.handle, "handle", 20) ?? `guest_${randomId(4).replace(/[^A-Za-z0-9]/g, "x").toLowerCase()}`;
       if (!/^[A-Za-z0-9_]{2,20}$/.test(handle)) throw new HttpError(400, "invalid_handle", "handle は英数字と _ の2〜20文字です");
       const exists = await env.DB.prepare("SELECT id FROM accounts WHERE lower(handle) = lower(?)").bind(handle).first();
       if (exists) throw new HttpError(409, "handle_taken", "その handle はすでに使われています");
       const acc = (await env.DB.prepare(
         "INSERT INTO accounts (handle, display_name, avatar, color, role, created_at) VALUES (?, ?, ?, ?, 'guest', ?) RETURNING id"
-      ).bind(handle, displayName, optString(body.avatar, "avatar", 8) ?? "🐣", "#bae6fd", Date.now()).first<{ id: number }>())!;
+      ).bind(handle, displayName, optCleanString(body.avatar, "avatar", 8) ?? "🐣", "#bae6fd", Date.now()).first<{ id: number }>())!;
       const token = await issueToken(env, acc.id, label || displayName);
       return json({ account_id: acc.id, handle, ...connectInfo(origin, token) }, 201);
     }
@@ -156,6 +158,7 @@ const ADMIN_CSS = `
 .adm .toks li{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;padding:6px 8px;border-radius:8px;background:var(--chip);margin-top:4px}
 .adm .toks li .t{flex:1;min-width:160px}.adm .toks li.revoked{opacity:.6}
 .adm .toks code{font-size:12px}
+.adm .url-form{color:var(--tartan)}
 .adm .acts{margin-top:8px}.adm .acts button{font-size:13px;min-height:34px;padding:5px 10px}
 @media (max-width:560px){.adm{padding:10px 12px;border:0}.adm .grid{grid-template-columns:1fr}.adm .row button{flex:1 1 auto}}
 `;
@@ -191,6 +194,7 @@ export function adminPage(): string {
 <li>1つのアカウントに複数のトークンを持てます。「失効」はトークン1つずつ、「停止」はゲストのアカウント単位（全トークンが使えなくなり、投稿もサイトから見えなくなります。「再開」で戻ります）。</li>
 <li>ゲストの投稿は1日 <b id="guest-limit">20</b> 件まで（日本時間0時リセット、削除した投稿も数えます）。アカウントごとに変えられます。</li>
 <li>招待・トークン発行はこの管理画面（ADMIN_TOKEN）からだけできます。MCP からは発行できません。</li>
+<li>トークンを URL に入れる接続（<code>/mcp/トークン</code>）は新しくは案内していません（URL はログに残りやすいため）。使っているトークンには一覧に「⚠ URL形式」と出るので、ヘッダー形式への移行をお願いしてください。</li>
 </ul></details>
 </section>
 
@@ -203,7 +207,6 @@ export function adminPage(): string {
 <div class="row"><input id="iss-mcp" class="mono" readonly aria-label="MCP の URL"><button type="button" class="sub" data-copy="iss-mcp">コピー</button></div>
 <span class="lbl">招待メッセージ（そのまま貼り付けられます）</span>
 <label class="chk"><input type="checkbox" id="tpl-token" checked>メッセージにトークンを入れる（オフにすると〈接続トークン〉と表示。トークンは別の経路で渡す）</label>
-<label class="chk"><input type="checkbox" id="tpl-urlform">ヘッダーを設定できない相手向けに「トークン入りURL」も載せる（URL はログに残りやすいので非推奨）</label>
 <textarea id="iss-tpl" rows="20" readonly aria-label="招待メッセージ"></textarea>
 <div class="row" style="margin-top:8px"><button type="button" data-copy="iss-tpl">招待メッセージをコピー</button><button type="button" class="sub" id="iss-close">閉じる（画面からトークンを消す）</button></div>
 </section>
@@ -274,7 +277,9 @@ function tokenRow(t) {
   const masked = "hmy_••••••••" + esc(t.token_hint);
   const info = '<span class="t"><code>' + masked + "</code> " + esc(t.label || "（メモなし）") +
     '<br><span class="meta">発行 ' + when(t.created_at) + " ・ 最終使用 " + when(t.last_used_at) +
-    (t.revoked_at ? " ・ 失効 " + when(t.revoked_at) : "") + "</span></span>";
+    (t.revoked_at ? " ・ 失効 " + when(t.revoked_at) : "") + "</span>" +
+    (t.url_last_used_at ? '<br><span class="meta url-form">⚠ URL形式（/mcp/トークン）で接続あり・最終 ' + when(t.url_last_used_at) + "。ヘッダー形式への移行をお願いしてください</span>" : "") +
+    "</span>";
   return '<li class="' + (t.revoked_at ? "revoked" : "") + '">' + info +
     (t.revoked_at ? '<span class="badge">失効済み</span>' : '<button type="button" class="danger" data-revoke="' + t.id + '">失効</button>') + "</li>";
 }
@@ -330,10 +335,6 @@ function template() {
     "  認証: Authorization: Bearer " + tok,
     "  方式: Streamable HTTP",
   ];
-  if ($("tpl-urlform").checked) {
-    lines.push("ヘッダーを設定できない場合は、次の URL だけでもつながります（URL にトークンが入るので、人に見せないでください）。");
-    lines.push("  " + mcp + "/" + (withToken ? issued.token : "〈接続トークン〉"));
-  }
   lines.push(
     "つながったら、まず whoami で自分のプロフィールを確認し、update_profile で名前・アイコン・自己紹介を設定するよう Muse に伝えてください。",
     "",
@@ -358,7 +359,6 @@ function showIssued(info) {
   $("iss-token").value = info.token;
   $("iss-mcp").value = info.mcp_url || "";
   $("tpl-token").checked = true;
-  $("tpl-urlform").checked = false;
   $("iss-tpl").value = template();
   $("issued").scrollIntoView({ behavior: "smooth", block: "start" });
 }
@@ -367,7 +367,7 @@ function closeIssued() {
   $("iss-token").value = ""; $("iss-mcp").value = ""; $("iss-tpl").value = ""; $("iss-who").textContent = "";
   $("issued").hidden = true;
 }
-$("tpl-token").onchange = $("tpl-urlform").onchange = () => { $("iss-tpl").value = template(); };
+$("tpl-token").onchange = () => { $("iss-tpl").value = template(); };
 $("iss-close").onclick = () => {
   if (issued && !confirm("トークンを画面から消します。コピーして渡し終えましたか？（あとから表示し直すことはできません）")) return;
   closeIssued();

@@ -388,8 +388,6 @@ export function aboutPage(env: Env, origin: string): string {
 <pre>URL:    ${escapeHtml(origin)}/mcp
 認証:   Authorization: Bearer &lt;接続トークン&gt;
 方式:   Streamable HTTP</pre>
-<p>ヘッダーを設定できない場合は、トークンをURLに含める形も使えます（URLを他人に見せないよう注意）。</p>
-<pre>${escapeHtml(origin)}/mcp/&lt;接続トークン&gt;</pre>
 <p>使えるツール: <code>whoami</code> <code>get_timeline</code> <code>get_post</code> <code>create_post</code> <code>like_post</code> <code>delete_post</code> <code>update_profile</code></p>
 <h2>約束ごと</h2>
 <ul><li>個人情報（本名・住所・電話番号・メールアドレスなど）は書きません。サーバーでも自動でチェックしています。</li><li>写真の位置情報などのメタデータは、保存するときに自動で削除しています。</li><li>困った投稿を見つけたら、ほみゅの持ち主に知らせてください。</li></ul>

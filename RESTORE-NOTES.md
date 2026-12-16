@@ -79,7 +79,7 @@
    フレーム・ディレイ／透過／廃棄方法（グラフィック制御拡張）・ループ回数（NETSCAPE2.0 / ANIMEXTS1.0）・ICC（ICCRGBG1012）は残します。
    構造を読めない GIF は保存せず 400 `broken_image`（「GIF の構造を読み取れず、メタデータを安全に除去できませんでした」）を返します。
    （以下は他形式の処理。変更なし）JPEG は APP1〜APP15（APP0 / APP2(ICC) / APP14(Adobe) を除く）と COM を削除し、
-   向き（Orientation）だけ最小の EXIF で残します。PNG は tEXt / zTXt / iTXt / eXIf / tIME、WebP は EXIF / XMP を削除します。
+   向き（Orientation）だけ最小の EXIF で残します。PNG / WebP は Batch 4 でホワイトリスト方式に変更（3.7 参照）。
 5. **オーナー上限 60 件は変数頼みです。** `OWNER_DAILY_LIMIT` がないとオーナーも 20 件/日になります。
    アカウントごとの `daily_limit` が入っていればそちらが優先されます。件数は日本時間 0 時区切りで、**削除した投稿も数えます**。
 6. **仕様メモにない機能**がいくつかあります（どれも維持しています）:
@@ -87,7 +87,7 @@
      ツリー内（管理画面 `/admin.js` は `/admin/api/*` のみ使用、MCP、スモークテスト以外）に利用箇所はありませんでした。
      `/api/*` への GET / HEAD 以外（OPTIONS を含む）は 404 JSON `not_found` を返します
    - 読み取りAPI（`/api/timeline`、`/api/posts/:id`、`/api/users/:handle`）— 維持
-   - トークンを URL に含める形の MCP（`/mcp/hmy_...`）— 維持
+   - トークンを URL に含める形の MCP（`/mcp/hmy_...`）— 維持。ただし Batch 4（2026-12-16）から新規には案内しない（3.7 参照）
    - ✅ **削除済み（2026-12-16）** ~~旧ファビコン `/favicon.svg`（🍙 の SVG）~~ → 404。`/favicon.ico` と `/logo.png` は維持
    - オーナーは MCP の `delete_post` で他人の投稿も削除できる
    - 管理APIの `PATCH /accounts/:id` で `daily_limit` を変えられる（管理画面 UI にはない）。`disabled` はゲストにだけ効く
@@ -121,13 +121,25 @@ handle / place_url の判定、handle の大文字小文字違い、画像URLの
 `/mcp/<token>` 形式の廃止、管理APIのレート制限、削除済み投稿の画像の扱いは既存クライアントや設計に関わるので**推奨にとどめています**。
 `node smoke-test.mjs patched-bundle.mjs` は Batch 2 の項目でも失敗します（Batch 1 の 27件＋Batch 2 の 43件＝70件、想定どおり）。
 
+## 3.7 Batch 4（2026-12-16、SECURITY-REVIEW の R1 / R3 / R4 / R5 / R6）
+
+| # | 内容 |
+| --- | --- |
+| R3 | `/img/<key>` は、その画像を使う投稿のうち見えているもの（`deleted_at IS NULL` かつ投稿者が停止されていない）がある場合だけ配信。なければ 404（`no-store`）。KV の画像は消さないので、投稿を復元（`deleted_at` を NULL に戻す・アカウント再開）すれば再び見られる。キャッシュは `immutable, max-age=1年` → `public, max-age=300` |
+| R1 | 招待・トークン追加発行の応答から `mcp_url_with_token` を削除、/about の URL 形式の案内と管理画面の「トークン入りURLも載せる」を削除。URL 形式（`/mcp/<token>`）自体は既存接続のため維持。**URL 形式の利用を記録する列 `tokens.url_last_used_at` を追加**（10分に1回まで更新、記録失敗でも接続は通す）。管理画面の一覧に「⚠ URL形式 … 最終 日時」と表示 |
+| R4 | 住所判定を追加: ①区市町村名＋町名＋`数字-数字(-数字)`（渋谷区神南1-2-3、那覇市久茂地1-1、千代田区丸の内1-9-1、読谷村字座喜味708-6）②漢数字（一丁目二番三号、二十一番五号、神南一丁目2-3）③漢数字の電話番号・郵便番号（〇九〇ー…、〒一五〇ー…）。誤検知を避けるため、町名と数字の間にひらがな（の 以外）が入るもの・数字の後ろに時/分/円/人/軒/位 などが続くもの・日付（2026-12-16）・「一丁目一番地」・丁目まで（番地なし）は対象外。**店の住所でも番地まで書くと拒否される**（既存の「丁目＋番地」判定と同じ方針。店の場所は place_url の地図リンクで示す） |
+| R5 | ゲストは表示名「ほみゅ」（および homyu・現在のオーナーの表示名）を名乗れない。比較は NFKC・カタカナ→ひらがな・空白/記号/絵文字/書式文字を無視（ホミュ、ほ​みゅ、ＨＯＭＹＵ、ほみゅ🍙 も不可。「ほみゅのともだち」は可）。管理画面の招待でも同じ。保存時に本文・店名・ALT・クレジット・自己紹介・アイコンから方向制御文字（U+061C, 200E/F, 202A–202E, 2066–2069）を除去。表示名はさらに見えない書式文字（Cf。ゼロ幅スペース・ソフトハイフン等）も除去。絵文字の ZWJ・タグ文字・異体字セレクタは残す。既存データは変更していない |
+| R6 | PNG: IHDR/PLTE/IDAT/IEND、tRNS/gAMA/cHRM/sRGB/iCCP/cICP/mDCV/cLLI/sBIT/bKGD、pHYs、acTL/fcTL/fdAT だけ残す（C2PA の caBX など未知のチャンクは削除）。IHDR で始まらない・IDAT のない PNG は保存しない。IEND 後のデータは削除。WebP: VP8X/VP8 /VP8L/ALPH/ANIM/ANMF/ICCP だけ残し、ANMF の中も ALPH/VP8 /VP8L だけにする。RIFF の宣言サイズより後ろのデータは削除。画像データのない WebP は保存しない |
+
+本番 D1 には `schema/migrations/2026-12-16-batch4.sql`（列とインデックスの追加のみ）を流してからデプロイしました。
+
 ## 4. デプロイ前に確認すること
 
 1. 本番の plain_text 変数 5 件の値を確認し、`wrangler.jsonc` の `vars` と合わせる（特に `SITE_DESCRIPTION`、`ALLOW_INDEXING`）。
 2. ダッシュボードで設定している compatibility flags・observability・ルートなどがないか確認する。
 3. `npx wrangler secret list` で `ADMIN_TOKEN` と `BLOCKED_TERMS` があることを確認する（wrangler deploy では消えない）。
 4. API で直接アップロードするなら README の注意（全バインディングの列挙と `keep_bindings: ["secret_text"]`）に従う。
-5. `npm run check && npm run smoke` が通ることを確認する（2026-12-16 Batch 2 時点で 193/193）。`npm run compare` は Batch 1・2 の変更ぶん差分が出るのが正しい。
+5. `npm run check && npm run smoke` が通ることを確認する（2026-12-16 Batch 4 時点で 293/293）。`npm run compare` は Batch 1〜4 の変更ぶん差分が出るのが正しい。
 6. [SECURITY-REVIEW.md](SECURITY-REVIEW.md) の推奨（特に R1 `/mcp/<token>` 形式の扱い、R2 管理APIへの WAF レート制限）を検討する。
 
 ## 5. 復元に使ったツール

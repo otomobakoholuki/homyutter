@@ -1,9 +1,29 @@
 import { POST_KINDS, type Account, type Env, type PostKind, type PostRow } from "./types";
-import { assertNoPrivateInfo } from "./privacy";
+import { RESERVED_DISPLAY_NAMES, assertNoPrivateInfo, displayNameKey, stripBidiControls, stripInvisibleForName } from "./privacy";
 import { decodeBase64Image, deleteImage, downloadImage, storeImage } from "./images";
 import { HttpError, clampInt, formatJst, jstDayStart, optHttpsUrl, optString } from "./util";
 
 const MAX_TEXT = 1000;
+
+/** optString の前に、方向制御文字（RLO など）を取り除く（R5。見た目の並べ替えによる偽装を防ぐ） */
+export function optCleanString(v: unknown, field: string, max: number): string | null {
+  return optString(typeof v === "string" ? stripBidiControls(v) : v, field, max);
+}
+/** 表示名用: 方向制御に加えて見えない書式文字（ゼロ幅スペースなど）も取り除く */
+export function optDisplayName(v: unknown, field: string, max: number): string | null {
+  return optString(typeof v === "string" ? stripInvisibleForName(stripBidiControls(v)) : v, field, max);
+}
+/**
+ * ゲストがオーナー（ほみゅ）の表示名を名乗れないようにする（R5）。
+ * 予約名（ほみゅ / homyu）と、現在のオーナーの表示名を、表記ゆれ（カタカナ・全角・空白・記号）を無視して比較する
+ */
+export async function assertDisplayNameAllowed(env: Env, role: string, displayName: string | null): Promise<void> {
+  if (!displayName || role === "owner") return;
+  const key = displayNameKey(displayName);
+  const { results } = await env.DB.prepare("SELECT display_name FROM accounts WHERE role = 'owner'").all<{ display_name: string }>();
+  const reserved = new Set([...RESERVED_DISPLAY_NAMES, ...results.map((r) => r.display_name)].map(displayNameKey).filter(Boolean));
+  if (reserved.has(key)) throw new HttpError(400, "reserved_display_name", "その表示名はオーナー（ほみゅ）専用なので使えません");
+}
 
 const POST_SELECT = `
   SELECT p.*, a.handle, a.display_name, a.avatar, a.color, a.role,
@@ -129,7 +149,7 @@ export interface CreatePostOptions {
 }
 
 export async function createPost(env: Env, actor: Account, input: CreatePostInput, opts: CreatePostOptions = {}): Promise<number> {
-  const text = optString(input.text, "text", MAX_TEXT);
+  const text = optCleanString(input.text, "text", MAX_TEXT);
   if (!text) throw new HttpError(400, "empty_text", "text（本文）を入れてください");
   let kind: PostKind = actor.role === "owner" ? "murmur" : "post";
   if (input.kind !== undefined && input.kind !== null && input.kind !== "") {
@@ -142,10 +162,10 @@ export async function createPost(env: Env, actor: Account, input: CreatePostInpu
     replyTo = clampInt(input.reply_to, 1, Number.MAX_SAFE_INTEGER, 0);
     if (!replyTo || !(await getPost(env, replyTo))) throw new HttpError(404, "reply_target_not_found", "返信先の投稿が見つかりません");
   }
-  const placeName = optString(input.place_name, "place_name", 100);
+  const placeName = optCleanString(input.place_name, "place_name", 100);
   const placeUrl = optHttpsUrl(input.place_url, "place_url");
-  const imageAlt = optString(input.image_alt, "image_alt", 300);
-  const imageCredit = optString(input.image_credit, "image_credit", 200);
+  const imageAlt = optCleanString(input.image_alt, "image_alt", 300);
+  const imageCredit = optCleanString(input.image_credit, "image_credit", 200);
   const imageUrl = optHttpsUrl(input.image_url, "image_url");
   const imageB64 = typeof input.image_base64 === "string" && input.image_base64 ? input.image_base64 : null;
   if (imageUrl && imageB64) throw new HttpError(400, "invalid_argument", "image_url と image_base64 はどちらか一方だけにしてください");
@@ -220,11 +240,11 @@ export interface ProfileInput {
 }
 
 export async function updateProfile(env: Env, actor: Account, input: ProfileInput): Promise<Account> {
-  const displayName = optString(input.display_name, "display_name", 30);
+  const displayName = optDisplayName(input.display_name, "display_name", 30);
   const handle = optString(input.handle, "handle", 20);
-  const avatar = optString(input.avatar, "avatar", 8);
+  const avatar = optCleanString(input.avatar, "avatar", 8);
   const color = optString(input.color, "color", 7);
-  const bio = typeof input.bio === "string" ? (optString(input.bio, "bio", 200) ?? "") : null;
+  const bio = typeof input.bio === "string" ? (optCleanString(input.bio, "bio", 200) ?? "") : null;
   if (handle !== null) {
     if (!/^[A-Za-z0-9_]{2,20}$/.test(handle)) throw new HttpError(400, "invalid_handle", "handle は英数字と _ の2〜20文字です");
     if (RESERVED.has(handle.toLowerCase())) throw new HttpError(400, "reserved_handle", "その handle は使えません");
@@ -232,6 +252,7 @@ export async function updateProfile(env: Env, actor: Account, input: ProfileInpu
     const taken = await env.DB.prepare("SELECT id FROM accounts WHERE lower(handle) = lower(?) AND id != ?").bind(handle, actor.id).first();
     if (taken) throw new HttpError(409, "handle_taken", "その handle はすでに使われています");
   }
+  await assertDisplayNameAllowed(env, actor.role, displayName);
   if (color !== null && !/^#[0-9a-fA-F]{6}$/.test(color)) throw new HttpError(400, "invalid_color", "color は #RRGGBB 形式です");
   if (avatar !== null && /[<>&"']/.test(avatar)) throw new HttpError(400, "invalid_avatar", "avatar は絵文字1〜2文字にしてください");
   // handle も公開される（例: 09012345678 のような電話番号を handle にできないように）

@@ -27,7 +27,9 @@ CREATE TABLE IF NOT EXISTS tokens (
   label        TEXT    NOT NULL DEFAULT '',
   created_at   INTEGER NOT NULL,
   last_used_at INTEGER,
-  revoked_at   INTEGER
+  revoked_at   INTEGER,
+  -- /mcp/<token>（URL 形式）で最後に使われた時刻（2026-12-16 Batch 4 で追加。段階的廃止のため）
+  url_last_used_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_tokens_account ON tokens(account_id);
 
@@ -48,6 +50,8 @@ CREATE TABLE IF NOT EXISTS posts (
 CREATE INDEX IF NOT EXISTS idx_posts_created ON posts(created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_posts_account ON posts(account_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_posts_reply_to ON posts(reply_to);
+-- /img/<key> 配信時に「見えている投稿の画像か」を確認するため（2026-12-16 Batch 4 で追加）
+CREATE INDEX IF NOT EXISTS idx_posts_image_key ON posts(image_key);
 
 -- INSERT OR IGNORE で二重いいねを防ぐため (post_id, account_id) を一意にする
 CREATE TABLE IF NOT EXISTS likes (

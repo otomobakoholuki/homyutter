@@ -8,9 +8,11 @@
 // 確認項目: プライバシー判定 / 招待→ゲスト投稿→返信 / トークン失効 / MCPから招待できないこと /
 //           画像メタデータ除去（JPEG・GIF） / ALTボタン表示（カード・ライトボックス） / ロゴ配信 / 主要ルート /
 //           旧REST投稿API・/favicon.svg の廃止（404） / モバイルヘッダ / 「ごはん」タブ / 投稿上限 / インポート
-//           セキュリティ監査の修正（Batch 2, SECURITY-REVIEW.md）
-// ※ 2026-12-16 の変更（Batch 1・2）を検査する項目は、本番バンドル patched-bundle.mjs では失敗するのが正しい
+//           セキュリティ監査の修正（Batch 2, SECURITY-REVIEW.md）/ 管理画面の招待UI（Batch 3）/
+//           Batch 4（R1 URL形式の新規案内停止と利用記録・R3 削除済み投稿の画像・R4 住所判定・R5 表示名予約と方向制御除去・R6 PNG/WebP ホワイトリスト）
+// ※ 2026-12-16 の変更（Batch 1〜4）を検査する項目は、本番バンドル patched-bundle.mjs では失敗するのが正しい
 import { readFileSync } from "node:fs";
+import { crc32 as zlibCrc32 } from "node:zlib";
 import { Miniflare } from "miniflare";
 
 const bundlePath = process.argv[2] ?? "dist/index.js";
@@ -210,6 +212,79 @@ function gifWithMetadata() {
   const buf = Buffer.from(bytes);
   buf.firstImageAt = firstImageAt;
   return buf;
+}
+// ---- Batch 4（R6）: PNG / WebP のメタデータ（ホワイトリスト方式で除去されるもの） ----
+const PNG_TEXT_SECRET = "PNG-tEXt-MARKER GPS 35.6895N";
+const PNG_C2PA_SECRET = "PNG-caBX-C2PA-MARKER";
+const PNG_UNKNOWN_SECRET = "PNG-prVt-UNKNOWN-MARKER";
+const PNG_TRAILER_SECRET = "PNG-AFTER-IEND-MARKER";
+function pngChunk(type, data) {
+  const body = Buffer.concat([Buffer.from(type, "latin1"), Buffer.from(data)]);
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(zlibCrc32(body) >>> 0);
+  return Buffer.concat([len, body, crc]);
+}
+/** 1x1 のアニメ PNG（APNG）に、tEXt / iTXt / caBX（C2PA）/ 未知の prVt / IEND 後のゴミ を混ぜたもの */
+function pngWithMetadata() {
+  const ihdr = pngChunk("IHDR", [0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]);
+  const gama = pngChunk("gAMA", [0, 0, 0xb1, 0x8f]);
+  const iccp = pngChunk("iCCP", [...Buffer.from("ICC\0\0", "latin1"), 0x78, 0x9c, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01]);
+  const actl = pngChunk("acTL", [0, 0, 0, 1, 0, 0, 0, 0]);
+  const fctl = pngChunk("fcTL", [0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 10, 0, 0]);
+  const idat = pngChunk("IDAT", [0x78, 0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0xf0, 0x1f, 0x00, 0x05, 0x00, 0x01, 0xff]);
+  const iend = pngChunk("IEND", []);
+  const text = pngChunk("tEXt", [...Buffer.from("Comment\0" + PNG_TEXT_SECRET, "latin1")]);
+  const itxt = pngChunk("iTXt", [...Buffer.from("XML:com.adobe.xmp\0\0\0\0\0<x:xmpmeta>SecretCam</x:xmpmeta>", "latin1")]);
+  const cabx = pngChunk("caBX", [...Buffer.from(PNG_C2PA_SECRET, "latin1")]);
+  const prvt = pngChunk("prVt", [...Buffer.from(PNG_UNKNOWN_SECRET, "latin1")]);
+  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const buf = Buffer.concat([sig, ihdr, text, gama, iccp, cabx, actl, fctl, prvt, idat, itxt, iend, Buffer.from(PNG_TRAILER_SECRET, "latin1")]);
+  buf.expected = Buffer.concat([sig, ihdr, gama, iccp, actl, fctl, idat, iend]);
+  return buf;
+}
+const WEBP_EXIF_SECRET = "WEBP-EXIF-MARKER GPS 26.2124N";
+const WEBP_XMP_SECRET = "WEBP-XMP-MARKER SecretCam";
+const WEBP_UNKNOWN_SECRET = "WEBP-C2PA-UNKNOWN-MARKER";
+const WEBP_FRAME_SECRET = "WEBP-ANMF-INNER-UNKNOWN";
+const WEBP_TRAILER_SECRET = "WEBP-AFTER-RIFF-MARKER";
+function riffChunk(type, data) {
+  const d = Buffer.from(data);
+  const h = Buffer.alloc(8);
+  h.write(type, 0, "latin1");
+  h.writeUInt32LE(d.length, 4);
+  return Buffer.concat([h, d, d.length & 1 ? Buffer.alloc(1) : Buffer.alloc(0)]);
+}
+/** アニメ WebP（VP8X + ICCP + ANIM + ANMF[VP8L + 未知]）に EXIF / XMP / 未知のチャンク / RIFF 外のゴミ を混ぜたもの */
+function webpWithMetadata() {
+  const vp8x = riffChunk("VP8X", [0x20 | 0x10 | 0x08 | 0x04 | 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  const iccp = riffChunk("ICCP", Buffer.from("ICC-PROFILE-KEEP", "latin1"));
+  const anim = riffChunk("ANIM", [0, 0, 0, 0, 0, 0]);
+  const vp8l = riffChunk("VP8L", [0x2f, 0, 0, 0, 0x10, 0x07, 0x10, 0x11, 0x11, 0x88, 0x88, 0xfe, 0x07, 0x00]);
+  const frameInfo = Buffer.alloc(16);
+  const anmf = riffChunk("ANMF", Buffer.concat([frameInfo, vp8l, riffChunk("XYZW", Buffer.from(WEBP_FRAME_SECRET, "latin1"))]));
+  const exif = riffChunk("EXIF", Buffer.from("MM\0*" + WEBP_EXIF_SECRET, "latin1"));
+  const xmp = riffChunk("XMP ", Buffer.from(WEBP_XMP_SECRET, "latin1"));
+  const c2pa = riffChunk("C2PA", Buffer.from(WEBP_UNKNOWN_SECRET, "latin1"));
+  const body = Buffer.concat([Buffer.from("WEBP", "latin1"), vp8x, iccp, anim, anmf, exif, xmp, c2pa]);
+  const head = Buffer.alloc(8);
+  head.write("RIFF", 0, "latin1");
+  head.writeUInt32LE(body.length, 4);
+  return Buffer.concat([head, body, Buffer.from(WEBP_TRAILER_SECRET, "latin1")]);
+}
+/** テスト側の RIFF 読み取り: [{type, data}] */
+function parseRiff(b, start = 12, stop = b.length) {
+  const out = [];
+  let i = start;
+  while (i + 8 <= stop) {
+    const type = b.subarray(i, i + 4).toString("latin1");
+    const len = b.readUInt32LE(i + 4);
+    if (i + 8 + len > stop) return null;
+    out.push({ type, data: b.subarray(i + 8, i + 8 + len) });
+    i += 8 + len + (len & 1);
+  }
+  return i === stop ? out : null;
 }
 /** テスト側の GIF 読み取り（フレーム・各フレームの GCE・アプリ拡張・ループ回数） */
 function parseGif(b) {
@@ -731,6 +806,187 @@ try {
     const lim = await admin("PATCH", `/accounts/${ui.data.account_id}`, { daily_limit: 5 });
     const limList = await admin("GET", "/accounts");
     check("上限の個別設定が一覧に出る", lim.status === 200 && limList.data.accounts.find((a) => a.id === ui.data.account_id)?.daily_limit === 5);
+  }
+
+  // ================= Batch 4（SECURITY-REVIEW R1 / R3 / R4 / R5 / R6）=================
+  // 投稿数の多いテストなので、上限を広げた専用ゲストを使う
+  const b4 = await admin("POST", "/invites", { display_name: "Batch4ゲスト", handle: "b4_guest", label: "batch4" });
+  await admin("PATCH", `/accounts/${b4.data.account_id}`, { daily_limit: 1000 });
+  const B4 = b4.data.token;
+  const kv = await mf.getKVNamespace("IMAGES_KV");
+  const pathOf = (u) => new URL(u).pathname;
+
+  section("R3: 削除した投稿の画像は見られない（KV には残し、復元すれば見られる）");
+  {
+    const p = await tool(B4, "create_post", { text: "画像つき（削除テスト）", image_base64: jpegWithMetadata().toString("base64"), image_alt: "テスト" });
+    const key = p.out?.post.image_url.split("/img/")[1];
+    const r1 = await req(pathOf(p.out.post.image_url));
+    check("公開中の投稿の画像 → 200", r1.status === 200, String(r1.status));
+    check("画像のキャッシュは短い（immutable・1年ではない）", r1.headers.get("cache-control") === "public, max-age=300" && !/immutable|31536000/.test(r1.headers.get("cache-control") ?? ""), r1.headers.get("cache-control"));
+    await r1.arrayBuffer();
+    await admin("DELETE", `/posts/${p.out.post.id}`);
+    const r2 = await req(pathOf(p.out.post.image_url));
+    check("管理画面で論理削除 → 画像も 404", r2.status === 404, String(r2.status));
+    check("削除済み画像の 404 は no-store（復元がすぐ反映される）", r2.headers.get("cache-control") === "no-store");
+    await r2.arrayBuffer();
+    check("KV の画像そのものは消さない（復元可能）", (await kv.get(key, "arrayBuffer")) !== null);
+    await db.prepare("UPDATE posts SET deleted_at = NULL WHERE id = ?").bind(p.out.post.id).run();
+    const r3 = await req(pathOf(p.out.post.image_url));
+    check("投稿を復元（deleted_at = NULL）→ 画像がまた見られる", r3.status === 200 && r3.headers.get("content-type") === "image/jpeg", String(r3.status));
+    await r3.arrayBuffer();
+    const d = await tool(B4, "delete_post", { post_id: p.out.post.id });
+    const r4 = await req(pathOf(p.out.post.image_url));
+    check("MCP の delete_post で削除 → 画像も 404", d.isError === false && r4.status === 404, String(r4.status));
+    await r4.arrayBuffer();
+
+    const q = await tool(B4, "create_post", { text: "停止テスト", image_base64: jpegWithMetadata().toString("base64") });
+    await admin("PATCH", `/accounts/${b4.data.account_id}`, { disabled: true });
+    const r5 = await req(pathOf(q.out.post.image_url));
+    check("停止中のアカウントの投稿の画像 → 404", r5.status === 404, String(r5.status));
+    await r5.arrayBuffer();
+    await admin("PATCH", `/accounts/${b4.data.account_id}`, { disabled: false });
+    const r6 = await req(pathOf(q.out.post.image_url));
+    check("アカウント再開 → 画像がまた見られる", r6.status === 200, String(r6.status));
+    await r6.arrayBuffer();
+
+    await kv.put("2026/12/orphanorphanorphan.jpg", jpegWithMetadata(), { metadata: { contentType: "image/jpeg" } });
+    const r7 = await req("/img/2026/12/orphanorphanorphan.jpg");
+    check("どの投稿にも使われていない KV の画像 → 404", r7.status === 404, String(r7.status));
+    await r7.arrayBuffer();
+    const r8 = await req("/img/2026/12/doesnotexist.png");
+    check("存在しない画像 → 404", r8.status === 404);
+    await r8.arrayBuffer();
+  }
+
+  section("R1: /mcp/<token>（URL 形式）の新規案内をやめる・利用を記録する");
+  {
+    check("招待の応答に mcp_url_with_token がない", !("mcp_url_with_token" in b4.data) && !JSON.stringify(b4.data).includes("/mcp/hmy_") && b4.data.mcp_url === `${ORIGIN}/mcp`, JSON.stringify(Object.keys(b4.data)));
+    const more = await admin("POST", `/accounts/${b4.data.account_id}/tokens`, { label: "R1" });
+    check("トークン追加発行の応答にも URL 形式がない", more.status === 201 && !("mcp_url_with_token" in more.data) && !JSON.stringify(more.data).includes("/mcp/hmy_"));
+    const about = await (await req("/about")).text();
+    check("/about に URL 形式（/mcp/<接続トークン>）の案内がない", !about.includes("/mcp/&lt;") && !about.includes("URLに含める") && about.includes("Authorization: Bearer"));
+    const page = await (await req("/admin")).text();
+    const js = await (await req("/admin.js")).text();
+    check("管理画面の招待文に「トークン入りURL」を載せる選択肢がない", !page.includes("tpl-urlform") && !js.includes("tpl-urlform") && !page.includes("トークン入りURL"));
+    check("管理画面に URL 形式の利用表示（⚠ URL形式）がある", js.includes("url_last_used_at") && js.includes("URL形式"));
+    const MORE = more.data.token;
+    const tokId = (await db.prepare("SELECT id FROM tokens WHERE token_hint = ? AND account_id = ?").bind(MORE.slice(-4), b4.data.account_id).first()).id;
+    const viaHeader = await mcpRaw(MORE, "ping", {});
+    await new Promise((r) => setTimeout(r, 200));
+    const rowH = await db.prepare("SELECT last_used_at, url_last_used_at FROM tokens WHERE id = ?").bind(tokId).first();
+    check("ヘッダー形式の利用は URL 形式として記録しない", viaHeader.status === 200 && rowH.last_used_at > 0 && rowH.url_last_used_at === null, JSON.stringify(rowH));
+    const viaUrl = await req(`/mcp/${MORE}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }) });
+    check("URL 形式は既存接続のため引き続き使える", viaUrl.status === 200);
+    await viaUrl.arrayBuffer();
+    let rowU = null;
+    for (let i = 0; i < 20 && !rowU?.url_last_used_at; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      rowU = await db.prepare("SELECT url_last_used_at FROM tokens WHERE id = ?").bind(tokId).first();
+    }
+    check("URL 形式で使われたトークンに url_last_used_at が記録される", rowU?.url_last_used_at > 0, JSON.stringify(rowU));
+    const lst = await admin("GET", "/accounts");
+    const t = lst.data.tokens.find((x) => x.id === tokId);
+    check("管理API の一覧に url_last_used_at が出る（平文トークンは出ない）", t && t.url_last_used_at > 0 && !JSON.stringify(lst.data).includes(MORE));
+    const bad = await req("/mcp/hmy_notavalidtoken", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }) });
+    check("URL 形式でも不正なトークンは 401", bad.status === 401);
+    await bad.arrayBuffer();
+  }
+
+  section("R4: 住所判定（区市町村名＋数字-数字、漢数字）");
+  {
+    const ngAddr = [
+      ["区＋町名＋1-2-3", "渋谷区神南1-2-3 のお店に行った"],
+      ["市＋町名＋1-1（2つ組）", "那覇市久茂地1-1 にあるよ"],
+      ["区＋町名＋空白＋1-2-3", "住所は 渋谷区神南 1-2-3 です"],
+      ["全角数字・長音記号", "渋谷区神南１ー２ー３"],
+      ["町名にカタカナ・ヶ", "千代田区霞ヶ関3-1-1"],
+      ["町名に「の」", "千代田区丸の内1-9-1"],
+      ["村＋字", "読谷村字座喜味708-6"],
+      ["漢数字（一丁目二番三号）", "神南一丁目二番三号のあたり"],
+      ["漢数字（二十一番五号）", "宇田川町二十一番五号"],
+      ["漢数字の丁目＋算用数字", "神南一丁目2-3"],
+      ["漢数字の電話番号", "でんわは〇九〇ー一二三四ー五六七八"],
+      ["漢数字の郵便番号", "〒一五〇ー〇〇〇二"]
+    ];
+    for (const [label, text] of ngAddr) {
+      const r = await tool(B4, "create_post", { text });
+      check(`拒否: ${label}`, r.isError === true && r.text.includes("個人情報を含む投稿はできません"), r.text.slice(0, 120));
+    }
+    const okAddr = [
+      ["お店の場所（町名まで）", "那覇市牧志の第一牧志公設市場でランチ"],
+      ["区名＋所要時間", "渋谷区神南のカフェ、駅から2-3分"],
+      ["市内＋軒数", "那覇市内で2-3軒はしごした"],
+      ["市場＋営業時間", "市場で10-15時に営業しているお店"],
+      ["市名＋日付（空白区切り）", "那覇市 2026-12-16 のイベント"],
+      ["日付＋市名", "2026-12-16 に那覇市へ行った"],
+      ["市名＋時間", "北谷町のアメリカンビレッジで1-2時間あそんだ"],
+      ["市名＋スコア", "試合は3-1で那覇市のチームが勝った"],
+      ["営業時間", "12/16(火) 11:30-14:00 ランチ営業"],
+      ["国道の号数", "国道58号沿いのお店"],
+      ["慣用句「一丁目一番地」", "おいしいごはんは毎日の一丁目一番地"],
+      ["「一番」「三番目」", "一番好きなのは三番目のメニュー"],
+      ["丁目まで（番地なし）", "那覇市牧志3丁目のお店"],
+      ["漢数字の短い列", "一二三と数えて九九を言う"]
+    ];
+    for (const [label, text] of okAddr) {
+      const r = await tool(B4, "create_post", { text });
+      check(`誤検知しない: ${label}`, r.isError === false, r.text.slice(0, 160));
+    }
+  }
+
+  section("R5: オーナー表示名の予約・方向制御文字の除去");
+  {
+    for (const [label, name] of [["ほみゅ", "ほみゅ"], ["カタカナ", "ホミュ"], ["ゼロ幅スペース入り", "ほ​みゅ"], ["絵文字・空白つき", " ほみゅ 🍙"], ["全角英字", "ＨＯＭＹＵ"], ["RLO 入り", "‮ほみゅ"]]) {
+      const r = await tool(B4, "update_profile", { display_name: name });
+      check(`ゲストは「ほみゅ」を名乗れない（${label}）`, r.isError === true && r.text.includes("オーナー"), r.text.slice(0, 120));
+    }
+    const okName = await tool(B4, "update_profile", { display_name: "ほみゅのともだち" });
+    check("「ほみゅのともだち」は名乗れる", okName.isError === false && okName.out.account.display_name === "ほみゅのともだち");
+    const inv = await admin("POST", "/invites", { display_name: "ほみゅ", handle: "fake_homyu" });
+    check("管理画面の招待でもゲストに「ほみゅ」は付けられない", inv.status === 400 && inv.data.error?.code === "reserved_display_name", JSON.stringify(inv.data));
+    const ownerName = await tool(OWNER, "update_profile", { display_name: "ほみゅ" });
+    check("オーナーは「ほみゅ」を使える", ownerName.isError === false && ownerName.out.account.display_name === "ほみゅ");
+    const invis = await tool(B4, "update_profile", { display_name: "ぴ​よ‮­", bio: "やあ‮olleh" });
+    check("表示名から見えない書式文字・方向制御を除去して保存", invis.isError === false && invis.out.account.display_name === "ぴよ", JSON.stringify(invis.out?.account));
+    check("自己紹介から方向制御文字を除去して保存", invis.out.account.bio === "やあolleh");
+    const rlo = await tool(B4, "create_post", { text: "ファイル名は ‮gpj.exe です⁦と⁩‎", place_name: "‫お店‬", image_alt: "‮説明" });
+    const saved = await db.prepare("SELECT body, place_name FROM posts WHERE id = ?").bind(rlo.out.post.id).first();
+    check("本文・店名から方向制御文字（RLO など）を除去して保存", saved.body === "ファイル名は gpj.exe ですと" && saved.place_name === "お店", JSON.stringify(saved));
+    const zwj = await tool(B4, "create_post", { text: "かぞく 👨‍👩‍👧 と 🏳️‍🌈" });
+    check("絵文字の ZWJ・異体字セレクタは残す", zwj.out?.post.text === "かぞく 👨‍👩‍👧 と 🏳️‍🌈");
+    const onlyRlo = await tool(B4, "create_post", { text: "‮‬" });
+    check("方向制御文字だけの本文は空として拒否", onlyRlo.isError === true && onlyRlo.text.includes("本文"));
+  }
+
+  section("R6: PNG / WebP のメタデータ除去（ホワイトリスト方式）");
+  {
+    const png = pngWithMetadata();
+    check("（前提）テスト PNG に tEXt・iTXt・caBX・未知チャンク・IEND 後のデータが入っている", [PNG_TEXT_SECRET, PNG_C2PA_SECRET, PNG_UNKNOWN_SECRET, PNG_TRAILER_SECRET, "xmpmeta"].every((s) => png.includes(s)));
+    const pp = await tool(B4, "create_post", { text: "PNG", image_base64: png.toString("base64") });
+    const pr = await req(pathOf(pp.out.post.image_url));
+    const pout = Buffer.from(await pr.arrayBuffer());
+    check("PNG つき投稿 → image/png で配信", pp.isError === false && pr.status === 200 && pr.headers.get("content-type") === "image/png");
+    check("PNG: tEXt / iTXt（XMP）/ caBX（C2PA）/ 未知チャンク / IEND 後のデータが消える", ![PNG_TEXT_SECRET, PNG_C2PA_SECRET, PNG_UNKNOWN_SECRET, PNG_TRAILER_SECRET, "xmpmeta", "caBX", "prVt", "tEXt", "iTXt"].some((s) => pout.includes(s)));
+    check("PNG: 表示に必要なチャンク（IHDR・gAMA・iCCP・acTL・fcTL・IDAT・IEND）はそのまま残る", pout.equals(png.expected), `${pout.length} vs ${png.expected.length}`);
+    const noIhdr = Buffer.concat([png.subarray(0, 8), pngChunk("tEXt", [...Buffer.from("x\0y", "latin1")]), png.subarray(8)]);
+    const badPng = await tool(B4, "create_post", { text: "壊れPNG", image_base64: noIhdr.toString("base64") });
+    check("IHDR で始まらない PNG は保存しない", badPng.isError === true && badPng.text.includes("壊れて"), badPng.text.slice(0, 120));
+
+    const webp = webpWithMetadata();
+    check("（前提）テスト WebP に EXIF・XMP・未知チャンク・フレーム内の未知チャンク・RIFF 外のデータが入っている", [WEBP_EXIF_SECRET, WEBP_XMP_SECRET, WEBP_UNKNOWN_SECRET, WEBP_FRAME_SECRET, WEBP_TRAILER_SECRET].every((s) => webp.includes(s)));
+    const wp = await tool(B4, "create_post", { text: "WebP", image_base64: webp.toString("base64") });
+    const wr = await req(pathOf(wp.out.post.image_url));
+    const wout = Buffer.from(await wr.arrayBuffer());
+    check("WebP つき投稿 → image/webp で配信", wp.isError === false && wr.status === 200 && wr.headers.get("content-type") === "image/webp", wp.text.slice(0, 160));
+    check("WebP: EXIF / XMP / 未知チャンク / フレーム内の未知チャンク / RIFF 外のデータが消える", ![WEBP_EXIF_SECRET, WEBP_XMP_SECRET, WEBP_UNKNOWN_SECRET, WEBP_FRAME_SECRET, WEBP_TRAILER_SECRET].some((s) => wout.includes(s)));
+    const chunks = parseRiff(wout, 12, wout.length);
+    check("WebP: RIFF のサイズが正しく、チャンク列として読める", wout.subarray(0, 4).toString("latin1") === "RIFF" && wout.readUInt32LE(4) === wout.length - 8 && wout.subarray(8, 12).toString("latin1") === "WEBP" && chunks !== null);
+    check("WebP: 残るのは VP8X・ICCP・ANIM・ANMF だけ", JSON.stringify(chunks?.map((c) => c.type)) === JSON.stringify(["VP8X", "ICCP", "ANIM", "ANMF"]), JSON.stringify(chunks?.map((c) => c.type)));
+    const vp8x = chunks?.[0]?.data;
+    check("WebP: VP8X の EXIF / XMP フラグは下ろし、ICC・アルファ・アニメのフラグは残す", vp8x && (vp8x[0] & 0x0c) === 0 && (vp8x[0] & 0x32) === 0x32);
+    const anmf = chunks?.[3]?.data;
+    const inner = anmf ? parseRiff(Buffer.from(anmf), 16, anmf.length) : null;
+    check("WebP: ANMF の中は VP8L だけ残る（フレーム情報はそのまま）", JSON.stringify(inner?.map((c) => c.type)) === JSON.stringify(["VP8L"]) && Buffer.from(anmf.subarray(0, 16)).equals(Buffer.alloc(16)));
   }
 
   section("トークン失効");

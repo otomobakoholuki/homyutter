@@ -142,26 +142,45 @@ export async function downloadImage(url: string): Promise<Uint8Array> {
   return out;
 }
 
+/**
+ * 画像を公開してよいか: その画像を使っている投稿のうち、見えているもの（論理削除されておらず、
+ * 投稿者が停止されていない）が1件以上あること。削除した投稿の画像は URL を知っていても見られない。
+ * KV の画像そのものは消さないので、投稿を復元（deleted_at を NULL に戻す・アカウントを再開）すれば再び見られる。
+ */
+async function isImagePublic(env: Env, key: string): Promise<boolean> {
+  const row = await env.DB.prepare(
+    `SELECT 1 AS ok FROM posts p JOIN accounts a ON a.id = p.account_id
+      WHERE p.image_key = ? AND p.deleted_at IS NULL AND a.disabled = 0 LIMIT 1`
+  )
+    .bind(key)
+    .first<{ ok: number }>();
+  return !!row;
+}
+/** 削除済み・存在しない画像の 404。復元したらすぐ見られるようにキャッシュさせない */
+const imageNotFound = () => new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
+
 /** GET /img/<key> */
 export async function serveImage(env: Env, key: string): Promise<Response> {
-  if (!/^[0-9]{4}\/[0-9]{2}\/[A-Za-z0-9_-]+\.(jpg|png|webp|gif)$/.test(key)) return new Response("Not found", { status: 404 });
+  if (!/^[0-9]{4}\/[0-9]{2}\/[A-Za-z0-9_-]+\.(jpg|png|webp|gif)$/.test(key)) return imageNotFound();
+  if (!(await isImagePublic(env, key))) return imageNotFound();
   const headers = new Headers({
-    "cache-control": "public, max-age=31536000, immutable",
+    // 削除が反映されるよう、以前の immutable・1年から短くした（ブラウザ・中間キャッシュとも5分）
+    "cache-control": "public, max-age=300",
     "x-content-type-options": "nosniff",
     // 画像を直接開いたときにスクリプト等が動かないように（多層防御。中身は保存時に形式を確認済み）
     "content-security-policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox"
   });
   if (env.IMAGES) {
     const obj = await env.IMAGES.get(key);
-    if (!obj) return new Response("Not found", { status: 404 });
+    if (!obj) return imageNotFound();
     headers.set("content-type", obj.httpMetadata?.contentType ?? "application/octet-stream");
     return new Response(obj.body, { headers });
   }
   if (env.IMAGES_KV) {
     const { value, metadata } = await env.IMAGES_KV.getWithMetadata<{ contentType?: string }>(key, "stream");
-    if (!value) return new Response("Not found", { status: 404 });
+    if (!value) return imageNotFound();
     headers.set("content-type", metadata?.contentType ?? "application/octet-stream");
     return new Response(value, { headers });
   }
-  return new Response("Not found", { status: 404 });
+  return imageNotFound();
 }

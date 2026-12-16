@@ -294,7 +294,7 @@ export async function handleMcp(request: Request, env: Env, ctx: ExecutionContex
   if (request.method !== "POST") {
     return new Response("Method Not Allowed", { status: 405, headers: { ...headers, allow: "POST, OPTIONS" } });
   }
-  const account = await accountForToken(env, ctx, pathToken ?? bearerToken(request));
+  const account = pathToken ? await accountForToken(env, ctx, pathToken, true) : await accountForToken(env, ctx, bearerToken(request));
   if (!account) {
     return json(rpcError(null, -32001, "認証が必要です。招待された接続トークンを Authorization: Bearer で送ってください。"), 401, {
       ...headers,
