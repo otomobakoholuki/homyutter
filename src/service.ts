@@ -25,10 +25,18 @@ export async function assertDisplayNameAllowed(env: Env, role: string, displayNa
   if (reserved.has(key)) throw new HttpError(400, "reserved_display_name", "その表示名はオーナー（ほみゅ）専用なので使えません");
 }
 
+/**
+ * 件数は「表示されるもの」と同じ条件で数える（R7）。
+ * - 返信: getReplies と同じく、削除されておらず（deleted_at IS NULL）、投稿者が停止されていない（disabled = 0）もの
+ * - いいね: いいねした人が停止されていないもの（likes は物理削除なので削除済みの概念はない）
+ * 停止中のアカウントの返信・いいねは消さずに数えないだけなので、アカウントを再開すれば件数も戻る。
+ */
+const LIKE_COUNT_SQL = `(SELECT COUNT(*) FROM likes l JOIN accounts la ON la.id = l.account_id WHERE l.post_id = p.id AND la.disabled = 0)`;
+const REPLY_COUNT_SQL = `(SELECT COUNT(*) FROM posts r JOIN accounts ra2 ON ra2.id = r.account_id WHERE r.reply_to = p.id AND r.deleted_at IS NULL AND ra2.disabled = 0)`;
 const POST_SELECT = `
   SELECT p.*, a.handle, a.display_name, a.avatar, a.color, a.role,
-         (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) AS like_count,
-         (SELECT COUNT(*) FROM posts r WHERE r.reply_to = p.id AND r.deleted_at IS NULL) AS reply_count,
+         ${LIKE_COUNT_SQL} AS like_count,
+         ${REPLY_COUNT_SQL} AS reply_count,
          ra.handle AS reply_to_handle
     FROM posts p
     JOIN accounts a ON a.id = p.account_id
@@ -225,7 +233,8 @@ export async function setLike(env: Env, actor: Account, id: number, like: boolea
   } else {
     await env.DB.prepare("DELETE FROM likes WHERE post_id = ? AND account_id = ?").bind(id, actor.id).run();
   }
-  const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM likes WHERE post_id = ?").bind(id).first<{ n: number }>();
+  // 表示と同じ条件（停止中のアカウントのいいねは数えない, R7）
+  const row = await env.DB.prepare(`SELECT ${LIKE_COUNT_SQL} AS n FROM posts p WHERE p.id = ?`).bind(id).first<{ n: number }>();
   return row?.n ?? 0;
 }
 

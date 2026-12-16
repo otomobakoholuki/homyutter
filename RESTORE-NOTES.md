@@ -133,14 +133,24 @@ handle / place_url の判定、handle の大文字小文字違い、画像URLの
 
 本番 D1 には `schema/migrations/2026-12-16-batch4.sql`（列とインデックスの追加のみ）を流してからデプロイしました。
 
+## 3.8 Batch 5（2026-12-16、SECURITY-REVIEW の R7 / R8 / R2）
+
+| # | 内容 |
+| --- | --- |
+| R7 | **修正。** `reply_count` / `like_count` を表示と同じ条件で数える（`src/service.ts` の `LIKE_COUNT_SQL` / `REPLY_COUNT_SQL`）。返信数: 削除済み（`deleted_at`）と停止中アカウントの返信を除く（`getReplies` と同じ）。いいね数: 停止中アカウントのいいねを除く。`like_post` の戻り値も同じ式。DB のデータは変えないので、アカウントを再開すれば件数も戻る。返信が 200 件を超える投稿では表示（`getReplies` の LIMIT 200）より件数が多くなる点は残る |
+| R8 | **コード変更なし（回帰テストのみ）。** Bearer 必須・Cookie なしで、Origin を検証しても守れるものがなく、許可リストは任意の Origin を送るブラウザ型クライアントを壊すため。理由の詳細は SECURITY-REVIEW の R8 |
+| R2 | **設定変更なし。** Worker は workers.dev だけで配信（ゾーン 0 件・カスタムドメイン 0 件）で、WAF はゾーン単位の機能。デプロイ用トークンに Zone 権限がなく Rulesets API も 403。代替案（ADMIN_TOKEN を 32 バイト乱数にローテーション、Workers Rate Limiting バインディング、独自ドメイン＋WAF/Access）は SECURITY-REVIEW の R2 |
+
+スモークテストは 311/311（Batch 5 で R7 12件・R8 6件を追加）。
+
 ## 4. デプロイ前に確認すること
 
 1. 本番の plain_text 変数 5 件の値を確認し、`wrangler.jsonc` の `vars` と合わせる（特に `SITE_DESCRIPTION`、`ALLOW_INDEXING`）。
 2. ダッシュボードで設定している compatibility flags・observability・ルートなどがないか確認する。
 3. `npx wrangler secret list` で `ADMIN_TOKEN` と `BLOCKED_TERMS` があることを確認する（wrangler deploy では消えない）。
 4. API で直接アップロードするなら README の注意（全バインディングの列挙と `keep_bindings: ["secret_text"]`）に従う。
-5. `npm run check && npm run smoke` が通ることを確認する（2026-12-16 Batch 4 時点で 293/293）。`npm run compare` は Batch 1〜4 の変更ぶん差分が出るのが正しい。
-6. [SECURITY-REVIEW.md](SECURITY-REVIEW.md) の推奨（特に R1 `/mcp/<token>` 形式の扱い、R2 管理APIへの WAF レート制限）を検討する。
+5. `npm run check && npm run smoke` が通ることを確認する（2026-12-16 Batch 5 時点で 311/311）。`npm run compare` は Batch 1〜5 の変更ぶん差分が出るのが正しい。
+6. [SECURITY-REVIEW.md](SECURITY-REVIEW.md) の推奨（特に R1 `/mcp/<token>` 形式の扱い、R2 管理APIの総当たり対策＝ADMIN_TOKEN の強化など。WAF は workers.dev では使えない）を検討する。
 
 ## 5. 復元に使ったツール
 

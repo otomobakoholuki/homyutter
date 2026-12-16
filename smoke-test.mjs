@@ -9,8 +9,9 @@
 //           画像メタデータ除去（JPEG・GIF） / ALTボタン表示（カード・ライトボックス） / ロゴ配信 / 主要ルート /
 //           旧REST投稿API・/favicon.svg の廃止（404） / モバイルヘッダ / 「ごはん」タブ / 投稿上限 / インポート
 //           セキュリティ監査の修正（Batch 2, SECURITY-REVIEW.md）/ 管理画面の招待UI（Batch 3）/
-//           Batch 4（R1 URL形式の新規案内停止と利用記録・R3 削除済み投稿の画像・R4 住所判定・R5 表示名予約と方向制御除去・R6 PNG/WebP ホワイトリスト）
-// ※ 2026-12-16 の変更（Batch 1〜4）を検査する項目は、本番バンドル patched-bundle.mjs では失敗するのが正しい
+//           Batch 4（R1 URL形式の新規案内停止と利用記録・R3 削除済み投稿の画像・R4 住所判定・R5 表示名予約と方向制御除去・R6 PNG/WebP ホワイトリスト）/
+//           Batch 5（R7 返信数・いいね数を表示と一致させる・R8 Origin を検証しないことの回帰確認）
+// ※ 2026-12-16 の変更（Batch 1〜5）を検査する項目は、本番バンドル patched-bundle.mjs では失敗するのが正しい
 import { readFileSync } from "node:fs";
 import { crc32 as zlibCrc32 } from "node:zlib";
 import { Miniflare } from "miniflare";
@@ -987,6 +988,79 @@ try {
     const anmf = chunks?.[3]?.data;
     const inner = anmf ? parseRiff(Buffer.from(anmf), 16, anmf.length) : null;
     check("WebP: ANMF の中は VP8L だけ残る（フレーム情報はそのまま）", JSON.stringify(inner?.map((c) => c.type)) === JSON.stringify(["VP8L"]) && Buffer.from(anmf.subarray(0, 16)).equals(Buffer.alloc(16)));
+  }
+
+  // ================= Batch 5（SECURITY-REVIEW R7 / R8）=================
+  section("R7: 返信数・いいね数は表示される返信・いいねと一致する（停止中・削除済みは数えない）");
+  {
+    const c5 = await admin("POST", "/invites", { display_name: "Batch5ゲスト", handle: "b5_guest", label: "batch5" });
+    const C5 = c5.data.token;
+    const root = await tool(OWNER, "create_post", { text: "R7 件数テストの親投稿" });
+    const rootId = root.out.post.id;
+    const rB4 = await tool(B4, "create_post", { text: "B4 の返信", reply_to: rootId });
+    await tool(C5, "create_post", { text: "C5 の返信", reply_to: rootId });
+    const rDel = await tool(C5, "create_post", { text: "C5 の消す返信", reply_to: rootId });
+    await tool(C5, "delete_post", { post_id: rDel.out.post.id });
+    await tool(B4, "like_post", { post_id: rootId });
+    const lk = await tool(C5, "like_post", { post_id: rootId });
+    check("（前提）停止前: いいね2件・返信2件（削除した返信は数えない）", lk.out?.like_count === 2, lk.text.slice(0, 120));
+    const cardCount = (htmlText, id) => {
+      const m = htmlText.match(new RegExp(`href="/p/${id}" title="返信">[\\s\\S]*?<span class="n">(\\d+)</span>[\\s\\S]*?title="いいね">[\\s\\S]*?<span class="n">(\\d+)</span>`));
+      return m ? { reply: Number(m[1]), like: Number(m[2]) } : null;
+    };
+    const snapshot = async () => {
+      const api = await (await req(`/api/posts/${rootId}`)).json();
+      const tl = await (await req(`/api/timeline?handle=homyu&limit=100`)).json();
+      const mcp = await tool(OWNER, "get_post", { post_id: rootId });
+      const page = await (await req(`/p/${rootId}`)).text();
+      const top = await (await req(`/`)).text();
+      return {
+        apiReply: api.post.reply_count, apiLike: api.post.like_count, apiReplies: api.replies.length,
+        tl: tl.posts.find((p) => p.id === rootId),
+        mcpReply: mcp.out?.post.reply_count, mcpLike: mcp.out?.post.like_count, mcpReplies: mcp.out?.replies.length,
+        page: cardCount(page, rootId), pageReplies: (page.match(/C5 の返信|B4 の返信/g) ?? []).length,
+        top: cardCount(top, rootId)
+      };
+    };
+    const s1 = await snapshot();
+    check("停止前: 返信数 2 = 表示される返信 2（API・MCP）", s1.apiReply === 2 && s1.apiReplies === 2 && s1.mcpReply === 2 && s1.mcpReplies === 2, JSON.stringify(s1));
+    check("停止前: いいね数 2（API・タイムラインAPI・MCP）", s1.apiLike === 2 && s1.tl?.like_count === 2 && s1.mcpLike === 2);
+    check("停止前: 投稿ページ・タイムラインのカードの件数も 返信2・いいね2", s1.page?.reply === 2 && s1.page?.like === 2 && s1.top?.reply === 2 && s1.top?.like === 2, JSON.stringify([s1.page, s1.top]));
+
+    await admin("PATCH", `/accounts/${c5.data.account_id}`, { disabled: true });
+    const s2 = await snapshot();
+    check("停止後: 停止中アカウントの返信は表示されず、返信数も 1（API・MCP）", s2.apiReply === 1 && s2.apiReplies === 1 && s2.mcpReply === 1 && s2.mcpReplies === 1, JSON.stringify(s2));
+    check("停止後: 停止中アカウントのいいねは数えない（いいね数 1）", s2.apiLike === 1 && s2.tl?.like_count === 1 && s2.mcpLike === 1, JSON.stringify(s2));
+    check("停止後: 投稿ページ・タイムラインのカードも 返信1・いいね1、ページの返信本文も1件", s2.page?.reply === 1 && s2.page?.like === 1 && s2.top?.reply === 1 && s2.top?.like === 1 && s2.pageReplies === 1, JSON.stringify([s2.page, s2.top, s2.pageReplies]));
+    const lk2 = await tool(B4, "like_post", { post_id: rootId });
+    check("like_post が返す like_count も停止中のいいねを数えない", lk2.out?.like_count === 1, lk2.text.slice(0, 120));
+    const rB4view = await (await req(`/api/posts/${rB4.out.post.id}`)).json();
+    check("返信が停止中の返信を持たない投稿は 0 のまま", rB4view.post.reply_count === 0);
+    check("いいね・返信のデータは消さない（DB には残る）", (await db.prepare("SELECT COUNT(*) AS n FROM likes WHERE post_id = ?").bind(rootId).first()).n === 2);
+
+    await admin("PATCH", `/accounts/${c5.data.account_id}`, { disabled: false });
+    const s3 = await snapshot();
+    check("再開後: 返信2・いいね2 に戻る（削除した返信は数えないまま）", s3.apiReply === 2 && s3.apiReplies === 2 && s3.apiLike === 2 && s3.page?.reply === 2 && s3.page?.like === 2, JSON.stringify(s3));
+
+    await admin("DELETE", `/posts/${rB4.out.post.id}`);
+    const s4 = await snapshot();
+    check("管理画面で返信を論理削除 → 返信数も表示も 1", s4.apiReply === 1 && s4.apiReplies === 1 && s4.page?.reply === 1, JSON.stringify(s4));
+  }
+
+  section("R8: Origin ヘッダは検証しない（Bearer 必須のまま、ブラウザ型・非ブラウザ型クライアントを壊さない）");
+  {
+    const withOrigin = await mcpRaw(OWNER, "ping", {}, { origin: "https://some-browser-client.example" });
+    check("Bearer あり + 任意の Origin → 200", withOrigin.status === 200);
+    const localOrigin = await mcpRaw(OWNER, "ping", {}, { origin: "http://localhost:6274" });
+    check("Bearer あり + localhost の Origin（MCP Inspector 等）→ 200", localOrigin.status === 200);
+    const nullOrigin = await mcpRaw(OWNER, "ping", {}, { origin: "null" });
+    check("Bearer あり + Origin: null → 200", nullOrigin.status === 200);
+    const noOrigin = await mcpRaw(OWNER, "ping", {});
+    check("Bearer あり + Origin なし（非ブラウザクライアント）→ 200", noOrigin.status === 200);
+    const evil = await mcpRaw(null, "tools/list", {}, { origin: "https://evil.example" });
+    check("Bearer なし + 任意の Origin → 401（認証は Origin に関係なく必須）", evil.status === 401);
+    const pre = await req("/mcp", { method: "OPTIONS", headers: { origin: "https://some-browser-client.example", "access-control-request-method": "POST", "access-control-request-headers": "authorization, content-type" } });
+    check("プリフライトは 204・authorization を許可・Cookie 送信は許可しない", pre.status === 204 && /authorization/.test(pre.headers.get("access-control-allow-headers") ?? "") && pre.headers.get("access-control-allow-credentials") === null);
   }
 
   section("トークン失効");
