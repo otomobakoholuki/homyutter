@@ -31,6 +31,7 @@ export interface Account {
   handle: string;
   display_name: string;
   avatar: string | null;
+  avatar_image_key: string | null;
   color: string | null;
   bio: string | null;
   role: Role;
@@ -56,6 +57,7 @@ export interface PostRow {
   handle: string;
   display_name: string;
   avatar: string | null;
+  avatar_image_key: string | null;
   color: string | null;
   role: Role;
   like_count: number;

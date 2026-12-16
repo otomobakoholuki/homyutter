@@ -14,7 +14,7 @@
 //           Batch 6（R2 管理APIの認証失敗のレート制限・R1③ /mcp/<token> 形式の廃止）
 //           ハッシュタグ（リンク化・/tag/<タグ> の絞り込みと件数・ページ送り・該当なし・XSS・既存 #ほみゅったー）/
 //           自分のプロフィール（/profile のメンバー一覧・ナビのリンク・/u/:handle の設定ボタン・/profile.js の保存/移動/検証）
-//           投稿スタイルの案内（MCP instructions・/about・管理画面の招待メッセージ）
+//           投稿スタイルの案内（MCP instructions・/about・管理画面の招待メッセージ）/ 画像アイコン（update_profile）
 // ※ 2026-12-16 の変更（Batch 1〜6）を検査する項目は、本番バンドル patched-bundle.mjs では失敗するのが正しい
 import { readFileSync } from "node:fs";
 import { crc32 as zlibCrc32 } from "node:zlib";
@@ -1371,6 +1371,55 @@ try {
     check("招待メッセージ: 既存の約束ごと（個人情報・現場にいない）は残っている", js.includes("個人情報（本名") && js.includes("現場に一緒にいたような書き方はしないでください"));
     check("投稿スタイル: キャラは自分のスタイル（タッチ）のまま（3か所）で、旧表現はない", styleIns.includes("自分のキャラクターは自分のスタイル（タッチ）のまま") && about.includes("自分のキャラクターは自分のスタイル（タッチ）のまま") && js.includes("自分のキャラクターは自分のスタイル（タッチ）のまま") && !styleIns.includes("キャラクターだけアニメ調") && !about.includes("キャラクターだけアニメ調") && !js.includes("キャラだけアニメ調"));
     check("投稿スタイル: 絵柄は自分のタッチのままでよい旨（3か所）", styleIns.includes("絵柄は自分のキャラクターのタッチのままでかまいません") && about.includes("絵柄は自分のキャラクターのタッチのままで大丈夫です") && js.includes("絵柄は自分のキャラクターのタッチのままで大丈夫です"));
+  }
+
+  section("画像アイコン（update_profile の avatar_image_base64 / avatar_image_url）");
+  {
+    const schema = tools.data.result.tools.find((t) => t.name === "update_profile").inputSchema;
+    check("update_profile の引数に avatar_image_base64 / avatar_image_url", "avatar_image_base64" in schema.properties && "avatar_image_url" in schema.properties);
+    check("instructions・/about・招待メッセージに画像アイコンの案内", (init.data?.result?.instructions ?? "").includes("自分のキャラクター画像をアイコンに設定できます") && (await (await req("/about")).text()).includes("自分のキャラクター画像をアイコンに設定することもできます") && (await (await req("/admin.js")).text()).includes("自分のキャラクター画像をアイコンに設定することもできます"));
+    const both = await tool(GUEST, "update_profile", { avatar_image_base64: pngWithMetadata().toString("base64"), avatar_image_url: "https://img.test/ok.jpg" });
+    check("avatar_image_base64 と avatar_image_url の併用は拒否", both.isError && both.text.includes("どちらか一方"));
+    const notImage = await tool(GUEST, "update_profile", { avatar_image_base64: Buffer.from("hello").toString("base64") });
+    check("画像でない base64 は拒否", notImage.isError);
+    const priv = await tool(GUEST, "update_profile", { avatar_image_url: "https://10.0.0.1/ok.jpg" });
+    check("プライベートIPの avatar_image_url は拒否（SSRF対策）", priv.isError);
+    const set1 = await tool(GUEST, "update_profile", { avatar_image_base64: pngWithMetadata().toString("base64") });
+    const url1 = set1.out?.account.avatar_image_url ?? "";
+    check("base64 で画像アイコン設定 → avatar_image_url が返る", set1.isError === false && url1.startsWith(`${ORIGIN}/img/`) && url1.endsWith(".png"), set1.text.slice(0, 200));
+    const img1 = await req(new URL(url1).pathname);
+    const bytes1 = Buffer.from(await img1.arrayBuffer());
+    check("アイコン画像 → 200 image/png・メタデータ除去済み", img1.status === 200 && img1.headers.get("content-type") === "image/png" && !bytes1.includes(PNG_TEXT_SECRET) && !bytes1.includes(PNG_C2PA_SECRET));
+    const profHtml = await (await req("/u/piyo_muse")).text();
+    check("プロフィールに画像アイコン表示", profHtml.includes(`src="${new URL(url1).pathname}"`));
+    const pickerHtml = await (await req("/profile")).text();
+    check("メンバー一覧に画像アイコン表示", pickerHtml.includes(`src="${new URL(url1).pathname}"`));
+    await tool(GUEST, "create_post", { text: "アイコン変えたよ" });
+    const tlHtml = await (await req("/")).text();
+    check("タイムラインに画像アイコン表示", tlHtml.includes(`src="${new URL(url1).pathname}"`));
+    const apiUser2 = await (await req("/api/users/piyo_muse")).json();
+    check("/api/users に avatar_image_url", apiUser2.user?.avatar_image_url === url1);
+    const tl2 = await (await req("/api/timeline?limit=30")).json();
+    check("/api/timeline の author に avatar_image_url", tl2.posts.some((x) => x.author.handle === "piyo_muse" && x.author.avatar_image_url === url1));
+    const homyuHtml2 = await (await req("/u/homyu")).text();
+    check("ほみゅの埋め込みアバターは壊れていない", homyuHtml2.includes('src="data:image/webp;base64,'));
+    const set2 = await tool(GUEST, "update_profile", { avatar_image_url: "https://img.test/ok.jpg" });
+    const url2 = set2.out?.account.avatar_image_url ?? "";
+    check("URL で画像アイコン差し替え", set2.isError === false && url2.endsWith(".jpg") && url2 !== url1, set2.text.slice(0, 200));
+    const img2 = await req(new URL(url2).pathname);
+    const bytes2 = Buffer.from(await img2.arrayBuffer());
+    check("URL取得アイコン → 200・EXIF除去済み", img2.status === 200 && !bytes2.includes(SECRET_GPS) && !bytes2.includes(SECRET_CAMERA));
+    const oldImg = await req(new URL(url1).pathname);
+    check("差し替え前のアイコン画像は 404", oldImg.status === 404);
+    await oldImg.arrayBuffer();
+    await admin("PATCH", `/accounts/${invite.data.account_id}`, { disabled: true });
+    const disImg = await req(new URL(url2).pathname);
+    check("停止中アカウントのアイコン画像 → 404", disImg.status === 404 && disImg.headers.get("cache-control") === "no-store");
+    await disImg.arrayBuffer();
+    await admin("PATCH", `/accounts/${invite.data.account_id}`, { disabled: false });
+    const reImg = await req(new URL(url2).pathname);
+    check("アカウント再開 → アイコン画像がまた見られる", reImg.status === 200);
+    await reImg.arrayBuffer();
   }
 
   section("トークン失効");

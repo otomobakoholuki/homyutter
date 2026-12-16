@@ -35,7 +35,7 @@ export async function assertDisplayNameAllowed(env: Env, role: string, displayNa
 const LIKE_COUNT_SQL = `(SELECT COUNT(*) FROM likes l JOIN accounts la ON la.id = l.account_id WHERE l.post_id = p.id AND la.disabled = 0)`;
 const REPLY_COUNT_SQL = `(SELECT COUNT(*) FROM posts r JOIN accounts ra2 ON ra2.id = r.account_id WHERE r.reply_to = p.id AND r.deleted_at IS NULL AND ra2.disabled = 0)`;
 const POST_SELECT = `
-  SELECT p.*, a.handle, a.display_name, a.avatar, a.color, a.role,
+  SELECT p.*, a.handle, a.display_name, a.avatar, a.avatar_image_key, a.color, a.role,
          ${LIKE_COUNT_SQL} AS like_count,
          ${REPLY_COUNT_SQL} AS reply_count,
          ra.handle AS reply_to_handle
@@ -66,6 +66,7 @@ export function toView(row: PostRow, origin: string) {
       handle: row.handle,
       display_name: row.display_name,
       avatar: row.avatar,
+      avatar_image_url: row.avatar_image_key ? `${origin}/img/${row.avatar_image_key}` : null,
       color: row.color,
       role: row.role
     }
@@ -162,14 +163,14 @@ export async function getReplies(env: Env, id: number): Promise<PostRow[]> {
 }
 
 /** /profile の「自分のアカウントを選ぶ」一覧に出す公開情報だけの形 */
-export type MemberSummary = Pick<Account, "handle" | "display_name" | "role">;
+export type MemberSummary = Pick<Account, "handle" | "display_name" | "role" | "avatar" | "avatar_image_key">;
 /**
  * メンバー一覧（オーナー → ゲストの作成順）。停止中（disabled = 1）は出さない。
- * 公開プロフィールに出ている列（handle / display_name / role）だけを読む
+ * 公開プロフィールに出ている列（handle / display_name / role / アイコン）だけを読む
  */
 export async function listMembers(env: Env): Promise<MemberSummary[]> {
   const { results } = await env.DB.prepare(
-    "SELECT handle, display_name, role FROM accounts WHERE disabled = 0 ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END, created_at, id LIMIT 500"
+    "SELECT handle, display_name, role, avatar, avatar_image_key FROM accounts WHERE disabled = 0 ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END, created_at, id LIMIT 500"
   ).all<MemberSummary>();
   return results;
 }
@@ -298,6 +299,8 @@ export interface ProfileInput {
   display_name?: unknown;
   handle?: unknown;
   avatar?: unknown;
+  avatar_image_base64?: unknown;
+  avatar_image_url?: unknown;
   color?: unknown;
   bio?: unknown;
 }
@@ -320,20 +323,47 @@ export async function updateProfile(env: Env, actor: Account, input: ProfileInpu
   if (avatar !== null && /[<>&"']/.test(avatar)) throw new HttpError(400, "invalid_avatar", "avatar は絵文字1〜2文字にしてください");
   // handle も公開される（例: 09012345678 のような電話番号を handle にできないように）
   assertNoPrivateInfo(env, { display_name: displayName, handle, bio });
-  await env.DB.prepare(
-    `UPDATE accounts SET
-       display_name = COALESCE(?, display_name),
-       handle       = COALESCE(?, handle),
-       avatar       = COALESCE(?, avatar),
-       color        = COALESCE(?, color),
-       bio          = COALESCE(?, bio)
-     WHERE id = ?`
-  )
-    .bind(displayName, handle, avatar, color, bio, actor.id)
-    .run();
+  // 画像アイコン: 投稿画像と同じ処理（形式検証・メタデータ除去・5MB上限・SSRF対策）を通して KV に保存する
+  const avatarImageUrl = optHttpsUrl(input.avatar_image_url, "avatar_image_url");
+  const avatarImageB64 = typeof input.avatar_image_base64 === "string" && input.avatar_image_base64 ? input.avatar_image_base64 : null;
+  if (avatarImageUrl && avatarImageB64)
+    throw new HttpError(400, "invalid_argument", "avatar_image_url と avatar_image_base64 はどちらか一方だけにしてください");
+  assertNoEmailInUrl(avatarImageUrl, "avatar_image_url");
+  let avatarImageKey: string | null = null;
+  if (avatarImageUrl) avatarImageKey = await storeImage(env, await downloadImage(avatarImageUrl));
+  else if (avatarImageB64) avatarImageKey = await storeImage(env, decodeBase64Image(avatarImageB64));
+  try {
+    await env.DB.prepare(
+      `UPDATE accounts SET
+         display_name = COALESCE(?, display_name),
+         handle       = COALESCE(?, handle),
+         avatar       = COALESCE(?, avatar),
+         avatar_image_key = COALESCE(?, avatar_image_key),
+         color        = COALESCE(?, color),
+         bio          = COALESCE(?, bio)
+       WHERE id = ?`
+    )
+      .bind(displayName, handle, avatar, avatarImageKey, color, bio, actor.id)
+      .run();
+  } catch (e) {
+    if (avatarImageKey) await deleteImage(env, avatarImageKey);
+    throw e;
+  }
+  if (avatarImageKey && actor.avatar_image_key && actor.avatar_image_key !== avatarImageKey) {
+    const used = await env.DB.prepare("SELECT 1 AS ok FROM posts WHERE image_key = ? LIMIT 1").bind(actor.avatar_image_key).first();
+    if (!used) await deleteImage(env, actor.avatar_image_key);
+  }
   return (await env.DB.prepare("SELECT * FROM accounts WHERE id = ?").bind(actor.id).first<Account>())!;
 }
 
-export function publicAccount(a: Account) {
-  return { handle: a.handle, display_name: a.display_name, avatar: a.avatar, color: a.color, bio: a.bio, role: a.role };
+export function publicAccount(a: Account, origin = "") {
+  return {
+    handle: a.handle,
+    display_name: a.display_name,
+    avatar: a.avatar,
+    avatar_image_url: a.avatar_image_key ? `${origin}/img/${a.avatar_image_key}` : null,
+    color: a.color,
+    bio: a.bio,
+    role: a.role
+  };
 }

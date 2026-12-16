@@ -144,15 +144,18 @@ export async function downloadImage(url: string): Promise<Uint8Array> {
 
 /**
  * 画像を公開してよいか: その画像を使っている投稿のうち、見えているもの（論理削除されておらず、
- * 投稿者が停止されていない）が1件以上あること。削除した投稿の画像は URL を知っていても見られない。
+ * 投稿者が停止されていない）が1件以上あるか、停止されていないアカウントの画像アイコンであること。
+ * 削除した投稿の画像・停止中アカウントのアイコンは URL を知っていても見られない。
  * KV の画像そのものは消さないので、投稿を復元（deleted_at を NULL に戻す・アカウントを再開）すれば再び見られる。
  */
 async function isImagePublic(env: Env, key: string): Promise<boolean> {
   const row = await env.DB.prepare(
     `SELECT 1 AS ok FROM posts p JOIN accounts a ON a.id = p.account_id
-      WHERE p.image_key = ? AND p.deleted_at IS NULL AND a.disabled = 0 LIMIT 1`
+      WHERE p.image_key = ? AND p.deleted_at IS NULL AND a.disabled = 0
+     UNION ALL
+     SELECT 1 AS ok FROM accounts WHERE avatar_image_key = ? AND disabled = 0 LIMIT 1`
   )
-    .bind(key)
+    .bind(key, key)
     .first<{ ok: number }>();
   return !!row;
 }

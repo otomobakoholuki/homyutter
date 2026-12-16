@@ -78,7 +78,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (m = path.match(/^\/api\/users\/([A-Za-z0-9_]{1,20})$/)) {
     const acc = await getAccountByHandle(env, m[1]);
     if (!acc) return errorJson(new HttpError(404, "not_found", "ユーザーが見つかりません"));
-    return json({ user: publicAccount(acc) }, 200, READ_CORS);
+    return json({ user: publicAccount(acc, origin) }, 200, READ_CORS);
   }
   if (path === "/style.css") return new Response(CSS, { headers: { "content-type": "text/css; charset=utf-8", "cache-control": "public, max-age=86400" } });
   if (path === "/app.js") return new Response(LIGHTBOX_JS, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=86400" } });
