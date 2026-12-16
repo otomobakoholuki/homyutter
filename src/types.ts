@@ -8,6 +8,11 @@ export interface Env {
   IMAGES_KV?: KVNamespace;
   /** 画像の保存先（R2）。本番では未設定。コード上は R2 があれば優先される */
   IMAGES?: R2Bucket;
+  /**
+   * 管理API（/admin/api/*）の総当たり対策（Workers Rate Limiting バインディング、SECURITY-REVIEW R2）。
+   * 未設定なら制限なし（従来どおり）で動く
+   */
+  ADMIN_RATE_LIMITER?: RateLimit;
 
   // secrets（wrangler secret put で設定。値はリポジトリに書かない）
   ADMIN_TOKEN?: string;

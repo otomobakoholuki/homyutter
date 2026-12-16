@@ -87,7 +87,7 @@
      ツリー内（管理画面 `/admin.js` は `/admin/api/*` のみ使用、MCP、スモークテスト以外）に利用箇所はありませんでした。
      `/api/*` への GET / HEAD 以外（OPTIONS を含む）は 404 JSON `not_found` を返します
    - 読み取りAPI（`/api/timeline`、`/api/posts/:id`、`/api/users/:handle`）— 維持
-   - トークンを URL に含める形の MCP（`/mcp/hmy_...`）— 維持。ただし Batch 4（2026-12-16）から新規には案内しない（3.7 参照）
+   - ✅ **削除済み（2026-12-16 Batch 6）** ~~トークンを URL に含める形の MCP（`/mcp/hmy_...`）~~ → 404（3.9 参照）
    - ✅ **削除済み（2026-12-16）** ~~旧ファビコン `/favicon.svg`（🍙 の SVG）~~ → 404。`/favicon.ico` と `/logo.png` は維持
    - オーナーは MCP の `delete_post` で他人の投稿も削除できる
    - 管理APIの `PATCH /accounts/:id` で `daily_limit` を変えられる（管理画面 UI にはない）。`disabled` はゲストにだけ効く
@@ -143,17 +143,33 @@ handle / place_url の判定、handle の大文字小文字違い、画像URLの
 
 スモークテストは 311/311（Batch 5 で R7 12件・R8 6件を追加）。
 
+## 3.9 Batch 6（2026-12-16、SECURITY-REVIEW の R2 / R1③）
+
+| # | 内容 |
+| --- | --- |
+| R2 | **Workers Rate Limiting バインディング `ADMIN_RATE_LIMITER` を追加**（`wrangler.jsonc` の `ratelimits`、namespace_id `1001`、30 単位/60 秒）。`src/admin.ts` で `/admin/api/*` の認証失敗を 3 単位、成功を 1 単位として接続元 IP ごと（IPv6 は /64 単位、IPv4 射影は IP 単位）に数え、超えたら 429 `too_many_requests`（`retry-after: 60`）。失敗だけなら約 10 回/分。上限を超えた IP は正しいトークンでも 429。バインディングがない・`limit()` が失敗したときは制限なしで従来どおり動く。MCP・公開ページ・`/admin`（HTML）は対象外。管理画面の「しくみ」に、間違い続けると 1 分ほど使えなくなる旨を追記 |
+| R1③ | **`/mcp/<token>` 形式を削除。** 本番 D1 で `tokens.url_last_used_at IS NOT NULL` が **0 件**（全 3 件中、件数のみ確認）。`/mcp/…` はすべて 404 JSON `not_found`（トークンを照合・記録しない、`no-store`・`no-referrer`）。`accountForToken` の URL 形式の記録処理と `handleMcp` の `pathToken` 引数を削除。`tokens.url_last_used_at` 列と管理画面の表示（「廃止前の URL形式で接続あり」→ 失効・再発行を推奨）は残した。記録は Batch 4 デプロイ（同日）以降の分だけなので、それ以前に URL 形式で設定して以後使っていないクライアントは 404 になる（ヘッダー形式で設定し直してもらう） |
+| デプロイ手順 | `tools/make-upload-metadata.mjs` を追加。`wrangler.jsonc` から Upload API 用 metadata（`keep_bindings: ["secret_text"]`、d1・kv_namespace・ratelimit・plain_text）を生成する。未対応のキーがあればエラーで止まる（metadata から漏れて本番のバインディングが消えるのを防ぐ）。README「B. API で直接アップロードする場合」参照 |
+
+デプロイ前の本番バンドルは `../worker-backup-20261216-pre-batch6/`（`production-bundle.mjs`・`live-multipart.bin`・`settings-before.json`〔バインディング名と種類、secret の値は含まない〕）。
+同じディレクトリの `new-bundle.mjs` / `upload-metadata.json` が今回アップロードしたもの（`new-bundle-first-upload.mjs` は IPv6 /64 対応前に一度上げた版）。
+デプロイ後、バインディング 10 件（ADMIN_RATE_LIMITER・secret 2 件を含む）と workers.dev ルートの有効を API で確認。
+本番確認: `/`・`/api/timeline`・`/logo.png`・`/favicon.ico`・`/admin` 200、`/mcp` 認証なし POST 401、`/mcp/hmy_…` 404、同一接続からの誤った管理トークンで 10 回目まで 401・11 回目から 429。
+スモークテストは 338/338（`dist/index.js`・`wrangler deploy --dry-run` の出力とも）。
+
 ## 4. デプロイ前に確認すること
 
 1. 本番の plain_text 変数 5 件の値を確認し、`wrangler.jsonc` の `vars` と合わせる（特に `SITE_DESCRIPTION`、`ALLOW_INDEXING`）。
 2. ダッシュボードで設定している compatibility flags・observability・ルートなどがないか確認する。
 3. `npx wrangler secret list` で `ADMIN_TOKEN` と `BLOCKED_TERMS` があることを確認する（wrangler deploy では消えない）。
 4. API で直接アップロードするなら README の注意（全バインディングの列挙と `keep_bindings: ["secret_text"]`）に従う。
-5. `npm run check && npm run smoke` が通ることを確認する（2026-12-16 Batch 5 時点で 311/311）。`npm run compare` は Batch 1〜5 の変更ぶん差分が出るのが正しい。
-6. [SECURITY-REVIEW.md](SECURITY-REVIEW.md) の推奨（特に R1 `/mcp/<token>` 形式の扱い、R2 管理APIの総当たり対策＝ADMIN_TOKEN の強化など。WAF は workers.dev では使えない）を検討する。
+5. `npm run check && npm run smoke` が通ることを確認する（2026-12-16 Batch 6 時点で 338/338）。`npm run compare` は Batch 1〜6 の変更ぶん差分が出るのが正しい。
+6. [SECURITY-REVIEW.md](SECURITY-REVIEW.md) の残り（R2 の (a) ADMIN_TOKEN を 32 バイト乱数にローテーション＝ユーザーが別途実施、R9）を検討する。R1・R2 のレート制限は Batch 6 で対応済み。
+7. API で直接アップロードするときは `node tools/make-upload-metadata.mjs` で metadata を作る（`ADMIN_RATE_LIMITER` を入れ忘れるとレート制限が外れる。外れても Worker は動く）。
 
 ## 5. 復元に使ったツール
 
 - `tools/split-bundle.mjs`：バンドルを `// src/*.ts` で分割し、`\uXXXX` を日本語に戻した下書きを作るもの（一度だけ使用）
 - `tools/compare-bundle.mjs`：コード比較
 - `tools/compare-responses.mjs`：Miniflare で 2 つのバンドルを動かしてレスポンス比較
+- `tools/make-upload-metadata.mjs`：`wrangler.jsonc` から Upload API 用の metadata JSON を作る（Batch 6）

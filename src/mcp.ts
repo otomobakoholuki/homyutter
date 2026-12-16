@@ -287,14 +287,14 @@ async function handleMessage(msg: RpcMessage, c: ToolContext): Promise<object | 
       return rpcError(msg.id, -32601, `Method not found: ${msg.method}`);
   }
 }
-export async function handleMcp(request: Request, env: Env, ctx: ExecutionContext, pathToken: string | null): Promise<Response> {
-  // MCP の応答はすべてキャッシュさせない（/mcp/<token> 形式の URL を中間キャッシュに残さないためにも）
+export async function handleMcp(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  // MCP の応答はすべてキャッシュさせない
   const headers = { ...CORS, "cache-control": "no-store", "referrer-policy": "no-referrer" };
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   if (request.method !== "POST") {
     return new Response("Method Not Allowed", { status: 405, headers: { ...headers, allow: "POST, OPTIONS" } });
   }
-  const account = pathToken ? await accountForToken(env, ctx, pathToken, true) : await accountForToken(env, ctx, bearerToken(request));
+  const account = await accountForToken(env, ctx, bearerToken(request));
   if (!account) {
     return json(rpcError(null, -32001, "認証が必要です。招待された接続トークンを Authorization: Bearer で送ってください。"), 401, {
       ...headers,

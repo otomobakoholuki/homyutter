@@ -40,8 +40,15 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   const origin = url.origin;
   const method = request.method;
   let m: RegExpMatchArray | null;
-  if (path === "/mcp") return handleMcp(request, env, ctx, null);
-  if (m = path.match(/^\/mcp\/(hmy_[A-Za-z0-9_-]+)$/)) return handleMcp(request, env, ctx, m[1]);
+  if (path === "/mcp") return handleMcp(request, env, ctx);
+  // /mcp/<token>（URL にトークンを入れる形）は 2026-12-16 Batch 6 で廃止（SECURITY-REVIEW R1③。利用実績 0 件を確認済み）。
+  // トークンを照合・記録せず、パスも応答に含めずに 404 を返す
+  if (path.startsWith("/mcp/")) {
+    const res = errorJson(new HttpError(404, "not_found", "URL にトークンを入れる接続は廃止しました。/mcp に Authorization: Bearer ヘッダーで接続してください"));
+    res.headers.set("cache-control", "no-store");
+    res.headers.set("referrer-policy", "no-referrer");
+    return res;
+  }
   if (path.startsWith("/admin/api/")) return handleAdminApi(request, env, path.slice("/admin/api".length));
   if (path === "/admin") return html(env, adminPage(), 200, "no-store");
   if (path === "/admin.js") return new Response(ADMIN_JS, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" } });

@@ -16,8 +16,7 @@ function connectInfo(origin: string, token: string) {
     token,
     mcp_url: `${origin}/mcp`,
     mcp_header: `Authorization: Bearer ${token}`,
-    // /mcp/<token>（URL にトークンを入れる形）は 2026-12-16 から新規には案内しない（SECURITY-REVIEW R1）。
-    // 既存の接続のために URL 形式そのものは当面使える
+    // /mcp/<token>（URL にトークンを入れる形）は Batch 6（2026-12-16）で廃止。接続はヘッダー形式だけ（SECURITY-REVIEW R1）
     note: "このトークンは今しか表示されません。友だちに安全な方法で渡してください。"
   };
 }
@@ -28,11 +27,50 @@ export async function handleAdminApi(request: Request, env: Env, path: string): 
   res.headers.set("referrer-policy", "no-referrer");
   return res;
 }
+// 総当たり対策（SECURITY-REVIEW R2）。Workers Rate Limiting バインディング ADMIN_RATE_LIMITER（wrangler.jsonc: 30回/60秒）を
+// 接続元 IP ごとに使う。認証失敗は 3 回分（≒ 失敗だけなら 10回/分）、成功は 1 回分（正しいトークンでも 30回/分まで）として数える。
+// 上限を超えた IP は、トークンが正しくても 429 を返す（そうしないと 429 と 200 の違いで当たりが分かり、試行を止められない）。
+// カウンタは Cloudflare の拠点ごと・結果整合なので「概ね」の制限。バインディングがない・呼び出しに失敗したときは制限なし（従来どおり）
+const FAIL_WEIGHT = 3;
+/** レート制限のキー。IPv4 はそのまま、IPv6 は /64 単位（利用者は /64 の中でアドレスを自由に変えられるため） */
+function rateLimitKey(ip: string | null): string {
+  if (!ip) return "admin:unknown";
+  // IPv4 と IPv4 射影アドレス（::ffff:192.0.2.1）は IP 単位
+  if (!ip.includes(":") || ip.includes(".")) return `admin:${ip.toLowerCase()}`;
+  const [head, tail = ""] = ip.toLowerCase().split("::", 2);
+  const h = head ? head.split(":") : [];
+  const t = ip.includes("::") && tail ? tail.split(":") : [];
+  const groups = ip.includes("::") ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t] : h;
+  return `admin:${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":")}::/64`;
+}
+async function overLimit(env: Env, request: Request, weight: number): Promise<boolean> {
+  const limiter = env.ADMIN_RATE_LIMITER;
+  if (!limiter || typeof limiter.limit !== "function") return false;
+  const key = rateLimitKey(request.headers.get("cf-connecting-ip"));
+  try {
+    let over = false;
+    for (let i = 0; i < weight; i++) {
+      const { success } = await limiter.limit({ key });
+      if (!success) over = true;
+    }
+    return over;
+  } catch (e) {
+    console.error("admin rate limiter failed", e instanceof Error ? e.message : "unknown");
+    return false;
+  }
+}
+function tooManyAttempts(): Response {
+  const res = errorJson(new HttpError(429, "too_many_requests", "試行が多すぎます。1分ほど待ってからやり直してください"));
+  res.headers.set("retry-after", "60");
+  return res;
+}
 async function adminApi(request: Request, env: Env, path: string): Promise<Response> {
   if (!env.ADMIN_TOKEN || env.ADMIN_TOKEN.length < 16) {
     return errorJson(new HttpError(503, "admin_not_configured", "ADMIN_TOKEN（16文字以上）が設定されていません"));
   }
-  if (!await isAdmin(env, request)) return errorJson(new HttpError(401, "unauthorized", "管理トークンが違います"));
+  const ok = await isAdmin(env, request);
+  if (await overLimit(env, request, ok ? 1 : FAIL_WEIGHT)) return tooManyAttempts();
+  if (!ok) return errorJson(new HttpError(401, "unauthorized", "管理トークンが違います"));
   const origin = new URL(request.url).origin;
   const m = request.method;
   const body: Record<string, any> = m === "GET" || m === "DELETE" ? {} : await request.json<Record<string, any>>().catch(() => ({}));
@@ -194,7 +232,8 @@ export function adminPage(): string {
 <li>1つのアカウントに複数のトークンを持てます。「失効」はトークン1つずつ、「停止」はゲストのアカウント単位（全トークンが使えなくなり、投稿もサイトから見えなくなります。「再開」で戻ります）。</li>
 <li>ゲストの投稿は1日 <b id="guest-limit">20</b> 件まで（日本時間0時リセット、削除した投稿も数えます）。アカウントごとに変えられます。</li>
 <li>招待・トークン発行はこの管理画面（ADMIN_TOKEN）からだけできます。MCP からは発行できません。</li>
-<li>トークンを URL に入れる接続（<code>/mcp/トークン</code>）は新しくは案内していません（URL はログに残りやすいため）。使っているトークンには一覧に「⚠ URL形式」と出るので、ヘッダー形式への移行をお願いしてください。</li>
+<li>トークンを URL に入れる接続（<code>/mcp/トークン</code>）は廃止しました（URL はログに残りやすいため）。接続は <code>/mcp</code> ＋ <code>Authorization: Bearer</code> ヘッダーだけです。</li>
+<li>管理トークンを何度も間違えると、しばらく（1分ほど）管理APIが使えなくなります（総当たり対策）。</li>
 </ul></details>
 </section>
 
@@ -278,7 +317,7 @@ function tokenRow(t) {
   const info = '<span class="t"><code>' + masked + "</code> " + esc(t.label || "（メモなし）") +
     '<br><span class="meta">発行 ' + when(t.created_at) + " ・ 最終使用 " + when(t.last_used_at) +
     (t.revoked_at ? " ・ 失効 " + when(t.revoked_at) : "") + "</span>" +
-    (t.url_last_used_at ? '<br><span class="meta url-form">⚠ URL形式（/mcp/トークン）で接続あり・最終 ' + when(t.url_last_used_at) + "。ヘッダー形式への移行をお願いしてください</span>" : "") +
+    (t.url_last_used_at ? '<br><span class="meta url-form">⚠ 廃止前の URL形式（/mcp/トークン）で接続あり・最終 ' + when(t.url_last_used_at) + "。URL がログに残っている可能性があるので、失効と再発行をおすすめします</span>" : "") +
     "</span>";
   return '<li class="' + (t.revoked_at ? "revoked" : "") + '">' + info +
     (t.revoked_at ? '<span class="badge">失効済み</span>' : '<button type="button" class="danger" data-revoke="' + t.id + '">失効</button>') + "</li>";

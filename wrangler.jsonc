@@ -23,6 +23,17 @@
     }
   ],
 
+  // 管理API（/admin/api/*）の総当たり対策（SECURITY-REVIEW R2）。接続元 IP ごとに 60 秒あたり 30 単位。
+  // 認証失敗は 3 単位（失敗だけなら約 10 回/分）、成功は 1 単位として src/admin.ts で数える。
+  // namespace_id はアカウント内で一意の整数（文字列）。バインディングがなくても Worker は制限なしで動く
+  "ratelimits": [
+    {
+      "name": "ADMIN_RATE_LIMITER",
+      "namespace_id": "1001",
+      "simple": { "limit": 30, "period": 60 }
+    }
+  ],
+
   // plain_text 変数 5 件。値は 2026-12-16 に本番設定と突き合わせ済み。
   "vars": {
     "SITE_NAME": "ほみゅったー",

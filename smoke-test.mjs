@@ -10,8 +10,9 @@
 //           旧REST投稿API・/favicon.svg の廃止（404） / モバイルヘッダ / 「ごはん」タブ / 投稿上限 / インポート
 //           セキュリティ監査の修正（Batch 2, SECURITY-REVIEW.md）/ 管理画面の招待UI（Batch 3）/
 //           Batch 4（R1 URL形式の新規案内停止と利用記録・R3 削除済み投稿の画像・R4 住所判定・R5 表示名予約と方向制御除去・R6 PNG/WebP ホワイトリスト）/
-//           Batch 5（R7 返信数・いいね数を表示と一致させる・R8 Origin を検証しないことの回帰確認）
-// ※ 2026-12-16 の変更（Batch 1〜5）を検査する項目は、本番バンドル patched-bundle.mjs では失敗するのが正しい
+//           Batch 5（R7 返信数・いいね数を表示と一致させる・R8 Origin を検証しないことの回帰確認）/
+//           Batch 6（R2 管理APIの認証失敗のレート制限・R1③ /mcp/<token> 形式の廃止）
+// ※ 2026-12-16 の変更（Batch 1〜6）を検査する項目は、本番バンドル patched-bundle.mjs では失敗するのが正しい
 import { readFileSync } from "node:fs";
 import { crc32 as zlibCrc32 } from "node:zlib";
 import { Miniflare } from "miniflare";
@@ -410,7 +411,8 @@ try {
   const createSchema = tools.data.result.tools.find((t) => t.name === "create_post").inputSchema;
   check("create_post の引数", JSON.stringify(Object.keys(createSchema.properties).sort()) === JSON.stringify(["image_alt", "image_base64", "image_credit", "image_url", "kind", "place_name", "place_url", "reply_to", "text"]));
   const viaPath = await req(`/mcp/${GUEST}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }) });
-  check("/mcp/<token> 形式でも認証できる", viaPath.status === 200);
+  check("/mcp/<token> 形式は廃止（正しいトークンでも 404）", viaPath.status === 404);
+  await viaPath.arrayBuffer();
   for (const evil of ["invite", "create_invite", "issue_token"]) {
     const r = await tool(GUEST, evil, {});
     check(`tools/call ${evil} は存在しない（Unknown tool）`, r.rpcError?.code === -32602 && r.rpcError.message.includes("Unknown tool"), r.text);
@@ -859,7 +861,7 @@ try {
     await r8.arrayBuffer();
   }
 
-  section("R1: /mcp/<token>（URL 形式）の新規案内をやめる・利用を記録する");
+  section("R1: /mcp/<token>（URL 形式）の新規案内をやめる・Batch 6 で URL 形式を廃止");
   {
     check("招待の応答に mcp_url_with_token がない", !("mcp_url_with_token" in b4.data) && !JSON.stringify(b4.data).includes("/mcp/hmy_") && b4.data.mcp_url === `${ORIGIN}/mcp`, JSON.stringify(Object.keys(b4.data)));
     const more = await admin("POST", `/accounts/${b4.data.account_id}/tokens`, { label: "R1" });
@@ -869,28 +871,31 @@ try {
     const page = await (await req("/admin")).text();
     const js = await (await req("/admin.js")).text();
     check("管理画面の招待文に「トークン入りURL」を載せる選択肢がない", !page.includes("tpl-urlform") && !js.includes("tpl-urlform") && !page.includes("トークン入りURL"));
-    check("管理画面に URL 形式の利用表示（⚠ URL形式）がある", js.includes("url_last_used_at") && js.includes("URL形式"));
+    check("管理画面: 廃止前の URL 形式の利用記録（url_last_used_at）は表示し、URL 形式は廃止と案内", js.includes("url_last_used_at") && js.includes("廃止前の URL形式") && page.includes("廃止しました") && !page.includes("移行をお願いしてください"));
     const MORE = more.data.token;
     const tokId = (await db.prepare("SELECT id FROM tokens WHERE token_hint = ? AND account_id = ?").bind(MORE.slice(-4), b4.data.account_id).first()).id;
     const viaHeader = await mcpRaw(MORE, "ping", {});
     await new Promise((r) => setTimeout(r, 200));
     const rowH = await db.prepare("SELECT last_used_at, url_last_used_at FROM tokens WHERE id = ?").bind(tokId).first();
     check("ヘッダー形式の利用は URL 形式として記録しない", viaHeader.status === 200 && rowH.last_used_at > 0 && rowH.url_last_used_at === null, JSON.stringify(rowH));
+    const lastBefore = rowH.last_used_at;
     const viaUrl = await req(`/mcp/${MORE}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }) });
-    check("URL 形式は既存接続のため引き続き使える", viaUrl.status === 200);
-    await viaUrl.arrayBuffer();
-    let rowU = null;
-    for (let i = 0; i < 20 && !rowU?.url_last_used_at; i++) {
-      await new Promise((r) => setTimeout(r, 100));
-      rowU = await db.prepare("SELECT url_last_used_at FROM tokens WHERE id = ?").bind(tokId).first();
-    }
-    check("URL 形式で使われたトークンに url_last_used_at が記録される", rowU?.url_last_used_at > 0, JSON.stringify(rowU));
+    const viaUrlText = await viaUrl.text();
+    check("Batch 6: URL 形式は正しいトークンでも 404（JSON not_found）", viaUrl.status === 404 && JSON.parse(viaUrlText).error?.code === "not_found", String(viaUrl.status));
+    check("Batch 6: URL 形式の 404 は no-store・no-referrer・応答にトークンを含まない", viaUrl.headers.get("cache-control") === "no-store" && viaUrl.headers.get("referrer-policy") === "no-referrer" && !viaUrlText.includes(MORE) && viaUrlText.includes("Authorization: Bearer"));
+    await new Promise((r) => setTimeout(r, 300));
+    const rowU = await db.prepare("SELECT last_used_at, url_last_used_at FROM tokens WHERE id = ?").bind(tokId).first();
+    check("Batch 6: URL 形式のアクセスはトークンを照合しない（last_used_at・url_last_used_at を更新しない）", rowU.url_last_used_at === null && rowU.last_used_at === lastBefore, JSON.stringify(rowU));
     const lst = await admin("GET", "/accounts");
     const t = lst.data.tokens.find((x) => x.id === tokId);
-    check("管理API の一覧に url_last_used_at が出る（平文トークンは出ない）", t && t.url_last_used_at > 0 && !JSON.stringify(lst.data).includes(MORE));
-    const bad = await req("/mcp/hmy_notavalidtoken", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }) });
-    check("URL 形式でも不正なトークンは 401", bad.status === 401);
-    await bad.arrayBuffer();
+    check("管理API の一覧に url_last_used_at 列は残る（平文トークンは出ない）", t && "url_last_used_at" in t && !JSON.stringify(lst.data).includes(MORE));
+    for (const [label, path, method] of [["不正なトークン", "/mcp/hmy_notavalidtoken", "POST"], ["GET", `/mcp/${MORE}`, "GET"], ["OPTIONS", `/mcp/${MORE}`, "OPTIONS"], ["hmy_ 以外", "/mcp/anything", "POST"], ["末尾スラッシュ", `/mcp/${MORE}/`, "POST"]]) {
+      const r = await req(path, { method, headers: { "content-type": "application/json" }, body: method === "POST" ? "{}" : undefined });
+      check(`Batch 6: /mcp/… (${label}) → 404`, r.status === 404, String(r.status));
+      await r.arrayBuffer();
+    }
+    const stillHeader = await mcpRaw(MORE, "ping", {});
+    check("Batch 6: 同じトークンでもヘッダー形式（/mcp + Bearer）は 200", stillHeader.status === 200);
   }
 
   section("R4: 住所判定（区市町村名＋数字-数字、漢数字）");
@@ -1063,6 +1068,20 @@ try {
     check("プリフライトは 204・authorization を許可・Cookie 送信は許可しない", pre.status === 204 && /authorization/.test(pre.headers.get("access-control-allow-headers") ?? "") && pre.headers.get("access-control-allow-credentials") === null);
   }
 
+  section("Batch 6 R2: レート制限バインディングがないとき（従来どおり）");
+  {
+    let all401 = true;
+    for (let i = 0; i < 15; i++) {
+      const r = await req("/admin/api/accounts", { headers: { authorization: "Bearer wrong-admin-token-xxxxxxxx", "cf-connecting-ip": "203.0.113.50" } });
+      if (r.status !== 401) all401 = false;
+      await r.arrayBuffer();
+    }
+    check("バインディングなし: 認証失敗 15 回でもすべて 401（429 にならない）", all401);
+    const r = await req("/admin/api/accounts", { headers: { authorization: `Bearer ${ADMIN_TOKEN}`, "cf-connecting-ip": "203.0.113.50" } });
+    check("バインディングなし: その後も正しいトークンで 200", r.status === 200);
+    await r.arrayBuffer();
+  }
+
   section("トークン失効");
   const tokRow = await db.prepare("SELECT id FROM tokens WHERE account_id = ?").bind(invite.data.account_id).first();
   const rv = await admin("POST", `/tokens/${tokRow.id}/revoke`);
@@ -1078,6 +1097,137 @@ try {
   console.error("\nUNEXPECTED ERROR:", e);
 } finally {
   await mf.dispose();
+}
+
+// ---- Batch 6 R2: 管理APIの総当たり対策（Workers Rate Limiting バインディング） ----
+// 管理APIの認証の成否だけを見るので DB は使わない（正しいトークンでも存在しないパス → 404 not_found で確認する）
+async function withWorker(extraEnv, fn, extraWorkers = []) {
+  const m = new Miniflare({
+    workers: [
+      {
+        config: {
+          name: "homyutter-smoke-r2",
+          compatibilityDate: wranglerConfig.compatibility_date,
+          manifest: { mainModule: "index.js", modules: { "index.js": { type: "esm", contents: readFileSync(bundlePath, "utf8") } } },
+          env: { DB: { type: "d1", id: "smoke-db-r2" }, IMAGES_KV: { type: "kv", id: "smoke-kv-r2" }, ...textBindings, ...extraEnv }
+        }
+      },
+      ...extraWorkers
+    ]
+  });
+  try {
+    await m.ready;
+    await fn(m);
+  } finally {
+    await m.dispose();
+  }
+}
+const rl = wranglerConfig.ratelimits?.find((r) => r.name === "ADMIN_RATE_LIMITER");
+try {
+  section("Batch 6 R2: wrangler.jsonc の Rate Limiting バインディング");
+  check("wrangler.jsonc に ADMIN_RATE_LIMITER（ratelimits）がある", rl && /^\d+$/.test(rl.namespace_id) && rl.simple.limit === 30 && rl.simple.period === 60, JSON.stringify(rl));
+  const { execFileSync } = await import("node:child_process");
+  const meta = JSON.parse(execFileSync(process.execPath, [new URL("./tools/make-upload-metadata.mjs", import.meta.url).pathname], { encoding: "utf8" }));
+  const mb = Object.fromEntries(meta.bindings.map((b) => [b.name, b]));
+  check("アップロード用 metadata に ratelimit バインディングが入る", mb.ADMIN_RATE_LIMITER?.type === "ratelimit" && mb.ADMIN_RATE_LIMITER.namespace_id === rl?.namespace_id && mb.ADMIN_RATE_LIMITER.simple.limit === 30 && mb.ADMIN_RATE_LIMITER.simple.period === 60, JSON.stringify(mb.ADMIN_RATE_LIMITER));
+  check("metadata: keep_bindings に secret_text・D1/KV/vars 5件もそろう・シークレットは含まない",
+    JSON.stringify(meta.keep_bindings) === '["secret_text"]' && mb.DB?.type === "d1" && mb.IMAGES_KV?.type === "kv_namespace" &&
+      ["SITE_NAME", "SITE_DESCRIPTION", "ALLOW_INDEXING", "OWNER_DAILY_LIMIT", "GUEST_DAILY_LIMIT"].every((k) => mb[k]?.type === "plain_text") &&
+      !("ADMIN_TOKEN" in mb) && !("BLOCKED_TERMS" in mb) && meta.bindings.length === 8);
+
+  section("Batch 6 R2: 管理APIの認証失敗のレート制限（バインディングあり）");
+  await withWorker({ ADMIN_RATE_LIMITER: { type: "rate-limit", namespace: rl.namespace_id, simple: rl.simple } }, async (m) => {
+    const call = async (ip, token, path = "/admin/api/nope", init = {}) => {
+      const headers = { "cf-connecting-ip": ip, ...(token ? { authorization: `Bearer ${token}` } : {}) };
+      const r = await m.dispatchFetch(ORIGIN + path, { ...init, headers: { ...headers, ...(init.headers ?? {}) } });
+      return { status: r.status, headers: r.headers, text: await r.text() };
+    };
+    const A = "198.51.100.10";
+    const fails = [];
+    for (let i = 0; i < 10; i++) fails.push((await call(A, `wrong-admin-token-${i}-xxxxxxxx`)).status);
+    check("同じ IP の認証失敗 10 回目までは 401", fails.every((st) => st === 401), fails.join(","));
+    const over = await call(A, "wrong-admin-token-11-xxxxxxxx");
+    check("11 回目の認証失敗 → 429", over.status === 429, String(over.status));
+    check("429 は JSON too_many_requests・retry-after: 60・no-store・トークンを含まない",
+      JSON.parse(over.text).error?.code === "too_many_requests" && over.headers.get("retry-after") === "60" && over.headers.get("cache-control") === "no-store" && !over.text.includes("wrong-admin-token") && !over.text.includes(ADMIN_TOKEN));
+    const right = await call(A, ADMIN_TOKEN);
+    check("制限中の IP は正しい管理トークンでも 429（当たりが分からない）", right.status === 429, String(right.status));
+    const noAuth = await call(A, null);
+    check("制限中の IP は Authorization なしでも 429", noAuth.status === 429);
+    const B = "198.51.100.20";
+    const bOk = await call(B, ADMIN_TOKEN);
+    check("別の IP は正しいトークンで通る（存在しないパス → 404 not_found）", bOk.status === 404 && JSON.parse(bOk.text).error?.code === "not_found", String(bOk.status));
+    const bBad = await call(B, "wrong-admin-token-b-xxxxxxxx");
+    check("別の IP の認証失敗は 401（制限は IP ごと）", bBad.status === 401, String(bBad.status));
+    const mcp = await m.dispatchFetch(ORIGIN + "/mcp", { method: "POST", headers: { "cf-connecting-ip": A, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }) });
+    check("制限中の IP でも MCP（/mcp）は影響を受けない（認証なし → 401）", mcp.status === 401);
+    await mcp.arrayBuffer();
+    const top = await m.dispatchFetch(ORIGIN + "/admin", { headers: { "cf-connecting-ip": A } });
+    check("制限中の IP でも管理画面 /admin（HTML）は 200", top.status === 200);
+    await top.arrayBuffer();
+    const C = "198.51.100.30";
+    const okStatuses = [];
+    for (let i = 0; i < 25; i++) okStatuses.push((await call(C, ADMIN_TOKEN)).status);
+    check("正しいトークンの通常利用は 25 回/分でも制限されない", okStatuses.every((st) => st === 404), okStatuses.join(","));
+    // IPv6 は /64 単位で数える（同じ /64 の中でアドレスを変えても抜けられない）
+    const v6 = [];
+    for (let i = 0; i < 10; i++) v6.push((await call(`2001:db8:aaaa:1::${(i + 1).toString(16)}`, "wrong-admin-token-v6-xxxxxxxx")).status);
+    const v6Over = await call("2001:0DB8:AAAA:0001:ffff:1:2:3", "wrong-admin-token-v6-xxxxxxxx");
+    check("IPv6: 同じ /64 でアドレスを変えながら失敗 → 11 回目で 429（表記ゆれ・0 埋めも同じ /64）", v6.every((st) => st === 401) && v6Over.status === 429, v6.join(",") + " / " + v6Over.status);
+    const v6Other = await call("2001:db8:aaaa:2::1", ADMIN_TOKEN);
+    check("IPv6: 別の /64 は影響を受けない", v6Other.status === 404, String(v6Other.status));
+    const mappedA = await call("::ffff:198.51.100.77", "wrong-admin-token-m-xxxxxxxx");
+    const mappedB = await call("::ffff:198.51.100.78", ADMIN_TOKEN);
+    check("IPv4 射影アドレスは IPv4 と同じく IP 単位（まとめて数えない）", mappedA.status === 401 && mappedB.status === 404);
+    const D = "198.51.100.40";
+    const mixed = [];
+    for (let i = 0; i < 3; i++) mixed.push((await call(D, "wrong-admin-token-d-xxxxxxxx")).status);
+    mixed.push((await call(D, ADMIN_TOKEN)).status);
+    check("数回の打ち間違いの後でも正しいトークンなら通る", mixed.join(",") === "401,401,401,404", mixed.join(","));
+  });
+
+  section("Batch 6 R2: バインディングが壊れているときは制限なしで動く（サイトを壊さない）");
+  await withWorker({ ADMIN_RATE_LIMITER: { type: "text", value: "not-a-limiter" } }, async (m) => {
+    const sts = [];
+    for (let i = 0; i < 12; i++) {
+      const r = await m.dispatchFetch(ORIGIN + "/admin/api/nope", { headers: { authorization: "Bearer wrong-admin-token-xxxxxxxx", "cf-connecting-ip": "192.0.2.1" } });
+      sts.push(r.status);
+      await r.arrayBuffer();
+    }
+    const ok = await m.dispatchFetch(ORIGIN + "/admin/api/nope", { headers: { authorization: `Bearer ${ADMIN_TOKEN}`, "cf-connecting-ip": "192.0.2.1" } });
+    check("limit() のない値がバインドされていても 401 のまま・正しいトークンで通る", sts.every((st) => st === 401) && ok.status === 404, sts.join(",") + " / " + ok.status);
+    await ok.arrayBuffer();
+  });
+  await withWorker(
+    { ADMIN_RATE_LIMITER: { type: "worker", worker: "broken-limiter" } },
+    async (m) => {
+      const bad = await m.dispatchFetch(ORIGIN + "/admin/api/nope", { headers: { authorization: "Bearer wrong-admin-token-xxxxxxxx", "cf-connecting-ip": "192.0.2.2" } });
+      const ok = await m.dispatchFetch(ORIGIN + "/admin/api/nope", { headers: { authorization: `Bearer ${ADMIN_TOKEN}`, "cf-connecting-ip": "192.0.2.2" } });
+      check("limit() が例外を投げても 401 / 通常どおり（500 にしない）", bad.status === 401 && ok.status === 404, `${bad.status} / ${ok.status}`);
+      await bad.arrayBuffer();
+      await ok.arrayBuffer();
+    },
+    [
+      {
+        config: {
+          name: "broken-limiter",
+          compatibilityDate: wranglerConfig.compatibility_date,
+          manifest: {
+            mainModule: "limiter.js",
+            modules: {
+              "limiter.js": {
+                type: "esm",
+                contents: 'import { WorkerEntrypoint } from "cloudflare:workers";\nexport default class extends WorkerEntrypoint { async limit() { throw new Error("limiter down"); } }\n'
+              }
+            }
+          }
+        }
+      }
+    ]
+  );
+} catch (e) {
+  failed++;
+  console.error("\nUNEXPECTED ERROR (R2):", e);
 }
 
 console.log(`\n${passed} passed, ${failed} failed  (${bundlePath})`);
