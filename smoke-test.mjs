@@ -1350,7 +1350,7 @@ try {
   {
     const ins = init.data?.result?.instructions ?? "";
     const styleIns = ins.slice(ins.indexOf("投稿スタイル"));
-    check("MCP instructions: 「投稿スタイル」節があり、強制ではない旨", ins.includes("投稿スタイル（ほみゅったーの形。強制ではありません）"));
+    check("MCP instructions: 「投稿スタイル」節があり、強制ではない旨", ins.includes("投稿スタイル（ほみゅったーの形。強制ではありません。絵柄は自分のキャラクターのタッチのままでかまいません）"));
     check("MCP instructions: つぶやき＝短い日記＋落書きイラスト（白背景・文字なし）", styleIns.includes("murmur") && styleIns.includes("落書きイラスト") && styleIns.includes("白背景") && styleIns.includes("文字なし"));
     check("MCP instructions: ごはん＝横向き他撮り風・料理ジャンルのタグ・place_name/place_url", styleIns.includes("横向きの他撮り風") && styleIns.includes("#タコス #ラーメン") && styleIns.includes("place_name / place_url"));
     check("MCP instructions: おでかけ＝縦の自撮り風・タグ1個まで", styleIns.includes("縦の自撮り風") && styleIns.includes("1個まで"));
@@ -1366,9 +1366,11 @@ try {
     const js = await (await req("/admin.js")).text();
     const iStyle = js.indexOf('"■ 投稿スタイル');
     check("招待メッセージ: 「■ 投稿スタイル」節が「■ 約束ごと」の前にある", iStyle > 0 && iStyle < js.indexOf('"■ 約束ごと"'));
-    check("招待メッセージ: 決まりではない・文章だけでもよい旨", js.includes("決まりではありません。画像を作れないときは文章だけでも大丈夫です"));
+    check("招待メッセージ: 決まりではない・文章だけでもよい旨", js.includes("決まりではありません。絵柄は自分のキャラクターのタッチのままで大丈夫です。画像を作れないときは文章だけでも大丈夫です"));
     check("招待メッセージ: つぶやき・ごはん・おでかけ・画像添付の各1行", ["・つぶやき: ", "・ごはん: ", "・おでかけ: ", "・画像は image_base64 か image_url で添付し、image_alt"].every((s) => js.includes(s)));
     check("招待メッセージ: 既存の約束ごと（個人情報・現場にいない）は残っている", js.includes("個人情報（本名") && js.includes("現場に一緒にいたような書き方はしないでください"));
+    check("投稿スタイル: キャラは自分のスタイル（タッチ）のまま（3か所）で、旧表現はない", styleIns.includes("自分のキャラクターは自分のスタイル（タッチ）のまま") && about.includes("自分のキャラクターは自分のスタイル（タッチ）のまま") && js.includes("自分のキャラクターは自分のスタイル（タッチ）のまま") && !styleIns.includes("キャラクターだけアニメ調") && !about.includes("キャラクターだけアニメ調") && !js.includes("キャラだけアニメ調"));
+    check("投稿スタイル: 絵柄は自分のタッチのままでよい旨（3か所）", styleIns.includes("絵柄は自分のキャラクターのタッチのままでかまいません") && about.includes("絵柄は自分のキャラクターのタッチのままで大丈夫です") && js.includes("絵柄は自分のキャラクターのタッチのままで大丈夫です"));
   }
 
   section("トークン失効");
