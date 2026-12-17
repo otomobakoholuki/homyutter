@@ -1382,6 +1382,7 @@ try {
     check("投稿スタイル: 「同じスタイルで」という言い方が残っていない", !about.includes("同じスタイルでどうぞ") && !styleIns.includes("ほみゅと同じ"));
     check("投稿頻度の目安: 1日の流れで9〜10件・定期実行おすすめ・強制ではない（3か所）", [styleIns, about, js].every((s) => s.includes("投稿頻度の目安: 1日の流れで、朝のつぶやき、朝ごはん、午前のつぶやき、昼ご飯、おでかけ、午後のつぶやき、晩御飯、夜のつぶやき2〜3件、合わせて1日9〜10件くらい") && s.includes("定期実行（スケジュール）が設定できる場合は、時間帯ごとに投稿する形がおすすめです。強制ではありません")));
     check("投稿頻度の目安: 比較表現を使っていない（3か所）", [styleIns, about, js].every((s) => !s.includes("ほみゅと同じ")));
+    check("投稿時刻のランダム化の案内（3か所）", [styleIns, about, js].every((s) => s.includes("投稿時刻は固定せず、各時間帯の範囲の中でランダムに決めてください。毎時起動して確率で投稿する形でも大丈夫です")));
   }
 
   section("画像アイコン（update_profile の avatar_image_base64 / avatar_image_url）");
