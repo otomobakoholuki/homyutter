@@ -612,6 +612,13 @@ try {
     /@media \(max-width:820px\)\{[^@]*\.mhead\{display:flex[^}]*safe-area-inset-top/.test(css) &&
     /\.mhead img\{[^}]*width:32px;height:32px;border-radius:8px/.test(css) && !/\.mhead\{[^}]*position:/.test(css) && css.includes(".top{position:sticky;top:0"));
   check("style.css: ダークモード対応（色はテーマ変数）", /\.mhead\{display:flex[^}]*background:var\(--card\)[^}]*border-bottom:1px solid var\(--line\)/.test(css) && /\.mhead a\{[^}]*color:var\(--fg\)/.test(css));
+  check("下部タブバー: body 直下・fixed bottom:0・safe-area・不透明背景（iOS で浮かない）",
+    home.indexOf('<nav class="tabbar">') > home.indexOf('<footer class="site">') &&
+    /\.tabbar\{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:20;background:var\(--card\);border-top:1px solid var\(--line\);padding-bottom:env\(safe-area-inset-bottom\);transform:translateZ\(0\)\}/.test(css) &&
+    !/\.tabbar\{[^}]*backdrop-filter/.test(css) &&
+    css.includes("main{padding-bottom:calc(58px + env(safe-area-inset-bottom))}") &&
+    css.includes("footer.site{padding-bottom:calc(40px + 58px + env(safe-area-inset-bottom))}"));
+  check("viewport-fit=cover と style.css?v=7", home.includes('content="width=device-width,initial-scale=1,viewport-fit=cover"') && home.includes('/style.css?v=7'));
   check("app.js: ライトボックスにも ALT ボタン（alt があるときだけ）", /var altText = [^;]*getAttribute\('alt'\)[^;]*;\s*if\(altText\)\{[\s\S]*?lab\.className = 'altbtn';[\s\S]*?setAttribute\('aria-expanded', 'false'\)[\s\S]*?setAttribute\('aria-label', '画像の説明を表示'\)[\s\S]*?lap\.className = 'altpanel'; lap\.hidden = true;[\s\S]*?lap\.textContent = altText;[\s\S]*?imgWrap\.appendChild\(lab\); imgWrap\.appendChild\(lap\);/.test(appJs));
   check("app.js: ライトボックスは画像の外側(.lb-img 自身)のタップでだけ閉じる", appJs.includes("if(ev.target === imgWrap) closeLb(ov, btn);"));
   check("style.css: ライトボックスの ALT は既存の .altbtn/.altpanel を流用", css.includes(".lb-img{flex:1;min-width:0;display:grid;place-items:center;position:relative}") && css.includes(".lb-img .altpanel{"));
@@ -771,7 +778,7 @@ try {
     check("/admin にアカウント一覧と投稿削除の欄", page.includes('id="list"') && page.includes('id="del-form"'));
     check("/admin に外部リソースなし（http(s):// の src/href なし）・インラインスクリプトなし", !/(src|href)="https?:/i.test(page) && !/<script(?![^>]*\bsrc=)[^>]*>/i.test(page) && !/\son[a-z]+="/i.test(page));
     check("/admin にトークンらしき文字列が埋め込まれていない", !/hmy_[A-Za-z0-9_-]{16,}/.test(page));
-    check("/admin はダークモード対応のテーマ変数とスタイルを使う", page.includes("/style.css?v=4") && page.includes("var(--card)") && !page.includes("var(--accent)"));
+    check("/admin はダークモード対応のテーマ変数とスタイルを使う", page.includes("/style.css?v=7") && page.includes("var(--card)") && !page.includes("var(--accent)"));
     const js = await (await req("/admin.js")).text();
     let parses = true;
     try { new Function(js); } catch (e) { parses = String(e); }

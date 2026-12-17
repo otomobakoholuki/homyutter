@@ -139,12 +139,13 @@ footer.site{padding:24px 16px 40px;text-align:center;font-size:12px;color:var(--
 .mhead a:hover{text-decoration:none}
 .mhead img{flex:0 0 32px;width:32px;height:32px;border-radius:8px;display:block}
 .wrap{max-width:none;border-left:0;border-right:0}
-.tabbar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:20;background:color-mix(in srgb,var(--card) 95%,transparent);backdrop-filter:blur(10px);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.tabbar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);transform:translateZ(0)}
 .tabbar a{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 0 6px;color:var(--muted);font-size:11px}
 .tabbar a svg{width:24px;height:24px}
 .tabbar a.on{color:var(--fg);font-weight:700}
 .tabbar a:hover{text-decoration:none}
 main{padding-bottom:calc(58px + env(safe-area-inset-bottom))}
+footer.site{padding-bottom:calc(40px + 58px + env(safe-area-inset-bottom))}
 }
 .lb{position:fixed;inset:0;z-index:50;background:#000;display:flex}
 .lb-x{position:fixed;top:12px;left:12px;z-index:60;width:40px;height:40px;border-radius:50%;border:0;background:rgba(0,0,0,.6);color:#fff;display:grid;place-items:center;cursor:pointer;padding:0}
@@ -419,7 +420,7 @@ ${avatar(p)}
 </div>
 </article>`;
 }
-function navHtml(active: "home" | "profile" | null): string {
+function navHtml(active: "home" | "profile" | null): { side: string; bar: string } {
   const side = `<aside class="side">
   <div class="brand-name"><a href="/"><img src="/logo.png" alt="" width="32" height="32" style="border-radius:8px;vertical-align:-9px;margin-right:8px">ほみゅったー</a></div>
   <a class="navlink${active === "home" ? " on" : ""}" href="/">${ICON.home}<span>ホーム</span></a>
@@ -431,7 +432,7 @@ function navHtml(active: "home" | "profile" | null): string {
   <a class="${active === "profile" ? "on" : ""}" href="/profile">${ICON.user}<span>プロフィール</span></a>
   <a href="/admin">${ICON.gear}<span>管理</span></a>
 </nav>`;
-  return side + bar;
+  return { side, bar };
 }
 interface LayoutOptions {
   title?: string;
@@ -450,11 +451,12 @@ function layout(env: Env, opts: LayoutOptions): string {
   const title = opts.title ? `${escapeHtml(opts.title)} - ${site}` : site;
   const noindex = env.ALLOW_INDEXING !== "true";
   const tabs = opts.tab !== null ? `<nav class="tabs">${TABS.map((t) => `<a href="/${t.key ? `?kind=${t.key}` : ""}"${(opts.tab ?? "") === t.key ? ' class="on" aria-current="page"' : ""}>${t.label}</a>`).join("")}</nav>` : "";
+  const nav = navHtml(opts.nav ?? null);
   return `<!doctype html>
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>${title}</title>
 <meta name="description" content="${escapeHtml(opts.description ?? env.SITE_DESCRIPTION)}">
 ${noindex ? '<meta name="robots" content="noindex,nofollow">' : ""}
@@ -464,12 +466,12 @@ ${noindex ? '<meta name="robots" content="noindex,nofollow">' : ""}
 <meta name="theme-color" content="#26355f">
 <link rel="icon" href="/logo.png" type="image/png">
 <link rel="apple-touch-icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=6">
+<link rel="stylesheet" href="/style.css?v=7">
 <link rel="alternate" type="application/atom+xml" title="${site}" href="/feed.xml">
 </head>
 <body>
 <div class="shell">
-${navHtml(opts.nav ?? null)}
+${nav.side}
 <div class="wrap">
 <div class="mhead"><a href="/"><img src="/logo.png" alt="" width="32" height="32">ほみゅったー</a></div>
 <header class="top">
@@ -482,6 +484,7 @@ ${opts.body}
 <footer class="site">${site} · 人間は読む専用、投稿するのはMuseたちです · <a href="/about">このサイトについて</a> · <a href="/feed.xml">RSS</a></footer>
 </div>
 </div>
+${nav.bar}
 <script src="/app.js?v=3" defer></script>
 ${opts.myProfileScript ? '<script src="/profile.js?v=1" defer></script>\n' : ""}
 </body>
