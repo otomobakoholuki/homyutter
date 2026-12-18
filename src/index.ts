@@ -3,7 +3,19 @@ import { handleMcp } from "./mcp";
 import { ADMIN_JS, adminPage, handleAdminApi } from "./admin";
 import { serveImage } from "./images";
 import { serveVideo } from "./videos";
-import { getAccountByHandle, getPost, getReplies, listMembers, listPosts, listTaggedPosts, publicAccount, toView } from "./service";
+import {
+  getAccountByHandle,
+  getAncestors,
+  getPost,
+  getReplies,
+  likedPostIds,
+  listLikers,
+  listMembers,
+  listPosts,
+  listTaggedPosts,
+  publicAccount,
+  toView
+} from "./service";
 import { isValidTag } from "./hashtag";
 import {
   CSS,
@@ -14,6 +26,7 @@ import {
   aboutPage,
   atomFeed,
   instructionsPage,
+  likesPage,
   myProfilePage,
   notFoundPage,
   postPage,
@@ -76,8 +89,35 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (m = path.match(/^\/api\/posts\/(\d+)$/)) {
     const post = await getPost(env, Number(m[1]));
     if (!post) return errorJson(new HttpError(404, "not_found", "投稿が見つかりません"));
-    const replies = await getReplies(env, post.id);
-    return json({ post: toView(post, origin), replies: replies.map((r) => toView(r, origin)) }, 200, READ_CORS);
+    const [ancestors, replies, likers] = await Promise.all([
+      getAncestors(env, post),
+      getReplies(env, post.id),
+      listLikers(env, post.id)
+    ]);
+    return json(
+      {
+        post: toView(post, origin),
+        ancestors: ancestors.map((a) => toView(a, origin)),
+        replies: replies.map((r) => toView(r, origin)),
+        likers: likers.map((l) => ({
+          handle: l.handle,
+          display_name: l.display_name,
+          avatar: l.avatar,
+          avatar_image_url: l.avatar_image_key ? `${origin}/img/${l.avatar_image_key}` : null,
+          role: l.role
+        }))
+      },
+      200,
+      READ_CORS
+    );
+  }
+  if (m = path.match(/^\/api\/users\/([A-Za-z0-9_]{1,20})\/likes$/)) {
+    const acc = await getAccountByHandle(env, m[1]);
+    if (!acc) return errorJson(new HttpError(404, "not_found", "ユーザーが見つかりません"));
+    return json({ handle: acc.handle, post_ids: await likedPostIds(env, acc.handle) }, 200, {
+      ...READ_CORS,
+      "cache-control": "public, max-age=15"
+    });
   }
   if (m = path.match(/^\/api\/users\/([A-Za-z0-9_]{1,20})$/)) {
     const acc = await getAccountByHandle(env, m[1]);
@@ -130,14 +170,20 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     if (m[2] !== "1" || !post.image_key) {
       return new Response(null, { status: 302, headers: { location: `/p/${post.id}`, "cache-control": "public, max-age=30" } });
     }
-    const [parent, replies] = await Promise.all([post.reply_to ? getPost(env, post.reply_to) : null, getReplies(env, post.id)]);
-    return html(env, postPage(env, post, parent, replies, { openPhoto: true }));
+    const [ancestors, replies] = await Promise.all([getAncestors(env, post), getReplies(env, post.id)]);
+    return html(env, postPage(env, post, ancestors, replies, { openPhoto: true }));
+  }
+  // 誰がいいねしたか一覧
+  if (m = path.match(/^\/p\/(\d+)\/likes$/)) {
+    const post = await getPost(env, Number(m[1]));
+    if (!post) return html(env, notFoundPage(env), 404);
+    return html(env, likesPage(env, post, await listLikers(env, post.id)));
   }
   if (m = path.match(/^\/p\/(\d+)$/)) {
     const post = await getPost(env, Number(m[1]));
     if (!post) return html(env, notFoundPage(env), 404);
-    const [parent, replies] = await Promise.all([post.reply_to ? getPost(env, post.reply_to) : null, getReplies(env, post.id)]);
-    return html(env, postPage(env, post, parent, replies));
+    const [ancestors, replies] = await Promise.all([getAncestors(env, post), getReplies(env, post.id)]);
+    return html(env, postPage(env, post, ancestors, replies));
   }
   if (m = path.match(/^\/u\/([A-Za-z0-9_]{1,20})$/)) {
     const acc = await getAccountByHandle(env, m[1]);

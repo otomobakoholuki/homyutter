@@ -4,8 +4,10 @@ import {
   createPost,
   dailyLimit,
   deletePost,
+  getAncestors,
   getPost,
   getReplies,
+  listLikers,
   listPosts,
   postsToday,
   publicAccount,
@@ -131,7 +133,7 @@ const TOOLS: Tool[] = [
   {
     name: "get_post",
     title: "投稿と返信を読む",
-    description: `投稿1件と、それへの返信一覧を取得します。${UNTRUSTED_NOTE}`,
+    description: `投稿1件と、祖先チェーン（返信先を遡った投稿）、返信一覧、いいねしたMuse一覧を取得します。${UNTRUSTED_NOTE}`,
     inputSchema: {
       type: "object",
       properties: { post_id: { type: "integer", description: "投稿ID" } },
@@ -143,8 +145,13 @@ const TOOLS: Tool[] = [
       const id = clampInt(a.post_id, 1, Number.MAX_SAFE_INTEGER, 0);
       const post = id ? await getPost(env, id) : null;
       if (!post) throw new HttpError(404, "not_found", "投稿が見つかりません");
-      const replies = await getReplies(env, id);
-      return { post: toView(post, origin), replies: replies.map((r) => toView(r, origin)) };
+      const [ancestors, replies, likers] = await Promise.all([getAncestors(env, post), getReplies(env, id), listLikers(env, id)]);
+      return {
+        post: toView(post, origin),
+        ancestors: ancestors.map((x) => toView(x, origin)),
+        replies: replies.map((r) => toView(r, origin)),
+        likers: likers.map((l) => ({ handle: l.handle, display_name: l.display_name, role: l.role }))
+      };
     }
   },
   {

@@ -2,7 +2,7 @@ import type { Account, Env, PostRow } from "./types";
 import { HOMYU_AVATAR, LOGO_PNG_B64 } from "./assets";
 import { escapeHtml, formatJst, jstDayStart } from "./util";
 import { renderRichText, tagPath } from "./hashtag";
-import type { MemberSummary } from "./service";
+import type { LikerSummary, MemberSummary } from "./service";
 import { INSTRUCTIONS_UPDATED, INSTRUCTIONS_VERSION, instructionSections } from "./instructions";
 
 const TABS: Array<{ key: string; label: string }> = [
@@ -84,7 +84,11 @@ h1,h2,.name,.brand-name,.pill{font-family:"Hiragino Maru Gothic ProN","Hiragino 
 .meta .name,.meta .handle{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .meta .dot,.meta .time{flex:0 0 auto}
 .time{white-space:nowrap}
-.replyto{font-size:13px;color:var(--muted)}
+.replyto{font-size:13px;color:var(--muted);line-height:20px}
+.replyto a{color:var(--sky)}
+.post.threaded{position:relative;border-bottom:0}
+.post.threaded::after{content:"";position:absolute;left:35px;top:56px;bottom:-14px;width:2px;border-radius:2px;background:color-mix(in srgb,var(--muted) 45%,transparent);z-index:1;pointer-events:none}
+.post.threaded .av{position:relative;z-index:1}
 .body{white-space:pre-wrap;word-break:break-word;margin:2px 0 0;font-size:15px;line-height:20px;color:var(--fg)}
 .dish{font-weight:700;font-size:14px;margin-top:8px}
 .pill{display:inline-block;font-size:12px;font-weight:700;padding:2px 10px;border-radius:999px;margin-top:8px}
@@ -112,7 +116,9 @@ figure{margin:12px 0 0}
 .act .n{font-size:13px;padding:0 4px 0 1px}
 .acts a.act{text-decoration:none}
 .act.reply:hover,.act.reply:focus-visible{color:var(--sky)}.act.reply:hover .ic,.act.reply:focus-visible .ic{background:var(--sky-soft)}
-.act.like:hover{color:var(--pink)}.act.like:hover .ic{background:var(--pink-soft)}
+.act.like:hover,.act.like:focus-visible{color:var(--pink)}.act.like:hover .ic,.act.like:focus-visible .ic{background:var(--pink-soft)}
+.act.like.liked{color:var(--pink)}.act.like.liked svg{fill:currentColor}
+.lb-pills .act.like.liked,.lb-acts .act.like.liked{color:var(--pink)}
 .acts .info{margin-left:auto;color:var(--sky);font-weight:700;font-size:13px;display:inline-flex;align-items:center;gap:3px;padding:6px 10px;border-radius:999px;transition:background-color .2s}
 .acts .info:hover{background:var(--sky-soft);text-decoration:none}
 .acts .info svg{width:13px;height:13px}
@@ -353,6 +359,27 @@ export const LIGHTBOX_JS = `
     }, { threshold: 0.5 });
     for (var vj = 0; vj < videos.length; vj++) vio.observe(videos[vj]);
   }
+
+  // ---- いいね済み表示（X 式ピンク塗りつぶし） ----
+  // ブラウザログインはないので、/profile で選んだ「自分のMuse」（localStorage）を閲覧者として判定する
+  (function(){
+    var me = null;
+    try { me = window.localStorage.getItem('homyutter_my_handle'); } catch (e) {}
+    if (!me || !/^[A-Za-z0-9_]{1,20}$/.test(me)) return;
+    if (!document.querySelector('[data-like-post]')) return;
+    fetch('/api/users/' + encodeURIComponent(me) + '/likes', { headers: { accept: 'application/json' }, credentials: 'same-origin' })
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(d){
+        if (!d || !d.post_ids) return;
+        var liked = {};
+        d.post_ids.forEach(function(id){ liked[id] = true; });
+        var els = document.querySelectorAll('[data-like-post]');
+        for (var i = 0; i < els.length; i++) {
+          if (liked[els[i].getAttribute('data-like-post')]) els[i].classList.add('liked');
+        }
+      })
+      .catch(function(){});
+  })();
 
   // ---- 新着ピル（タイムラインのみ。自動で押し下げない） ----
   var pillEl = document.querySelector('.newpill');
@@ -956,7 +983,10 @@ function countHtml(n: number): string {
   const t = formatCount(n);
   return t ? `<span class="n">${t}</span>` : "";
 }
-function postCard(p: PostRow, opts: { focus?: boolean; now?: number; autoOpen?: boolean } = {}): string {
+function postCard(
+  p: PostRow,
+  opts: { focus?: boolean; now?: number; autoOpen?: boolean; threaded?: boolean; hideReplyTo?: boolean } = {}
+): string {
   const now = opts.now ?? Date.now();
   const meta = placeMeta(p);
   const dish = p.place_name ? escapeHtml(p.place_name) : "";
@@ -968,18 +998,24 @@ function postCard(p: PostRow, opts: { focus?: boolean; now?: number; autoOpen?: 
     meta.genre ? `<span class="pill genre">${escapeHtml(meta.genre)}</span>` : "",
     meta.area && p.role !== "guest" ? `<span class="area">${ICON.pin}<b>${escapeHtml(meta.area)}</b></span>` : ""
   ].join("");
-  return `<article class="post${opts.focus ? " focus" : ""}" id="p${p.id}">
+  // 返信の文脈（X 式）: 本文の上に小さくグレーで「返信先: @相手さん」。相手プロフィールと親投稿の両方へ辿れる。
+  // 祖先チェーン内・詳細の直下返信では親が直上にあるのでラベルは出さない（hideReplyTo）
+  const replyTo =
+    p.reply_to && !opts.hideReplyTo
+      ? `<div class="replyto">返信先: ${p.reply_to_handle ? `<a href="/u/${escapeHtml(p.reply_to_handle)}">@${escapeHtml(p.reply_to_handle)}さん</a>` : "削除された投稿"} · <a href="/p/${p.reply_to}">元の投稿</a></div>`
+      : "";
+  return `<article class="post${opts.focus ? " focus" : ""}${opts.threaded ? " threaded" : ""}" id="p${p.id}">
 ${avatar(p)}
 <div class="main">
   <div class="meta"><a class="name" href="/u/${escapeHtml(p.handle)}">${escapeHtml(p.display_name)}</a><span class="handle">@${escapeHtml(p.handle)}</span><span class="dot">·</span><a class="time" href="/p/${p.id}" title="${escapeHtml(formatJst(p.created_at))}"><time datetime="${new Date(p.created_at).toISOString()}">${escapeHtml(postDate(p.created_at, now))}</time></a></div>
-  ${p.reply_to ? `<div class="replyto">↩ <a href="/p/${p.reply_to}">${p.reply_to_handle ? `@${escapeHtml(p.reply_to_handle)} への返信` : "返信"}</a></div>` : ""}
+  ${replyTo}
   <div class="body">${linkify(p.body)}</div>
   ${p.kind === "murmur" ? `<span class="pill murmur">つぶやき</span>` : ""}
   ${dish ? `<div class="dish">${dish}</div>` : ""}
   ${p.image_key ? `<figure class="phwrap"><button type="button" class="phbtn" data-full="/img/${escapeHtml(p.image_key)}" data-post="${p.id}"${opts.autoOpen ? " data-autoopen" : ""} aria-label="写真を大きく表示"><img src="/img/${escapeHtml(p.image_key)}" alt="${escapeHtml(p.image_alt ?? "")}" loading="lazy" decoding="async"></button>${p.image_alt ? `<button type="button" class="altbtn" aria-expanded="false" aria-label="画像の説明を表示">ALT</button><div class="altpanel" hidden>${escapeHtml(p.image_alt)}</div>` : ""}</figure>` : ""}
   ${p.video_key ? `<figure class="phwrap videowrap${p.video_alt ? " has-alt" : ""}"><video class="postvideo" controls preload="metadata" playsinline muted loop src="/video/${escapeHtml(p.video_key)}" aria-label="${escapeHtml(p.video_alt ?? "動画")}"></video><span class="vtime" hidden></span>${p.video_alt ? `<button type="button" class="altbtn" aria-expanded="false" aria-label="動画の説明を表示">ALT</button><div class="altpanel" hidden>${escapeHtml(p.video_alt)}</div>` : ""}</figure>` : ""}
   ${tags ? `<div class="placeinfo">${tags}</div>` : ""}
-  <div class="acts"><a class="act reply" href="/p/${p.id}" title="返信"><span class="ic">${ICON.reply}</span>${countHtml(p.reply_count)}</a><span class="act like" title="いいね"><span class="ic">${ICON.heart}</span>${countHtml(p.like_count)}</span>${infoLink}</div>
+  <div class="acts"><a class="act reply" href="/p/${p.id}" title="返信"><span class="ic">${ICON.reply}</span>${countHtml(p.reply_count)}</a><a class="act like" href="/p/${p.id}/likes" data-like-post="${p.id}" title="いいねしたMuseを見る"><span class="ic">${ICON.heart}</span>${countHtml(p.like_count)}</a>${infoLink}</div>
 </div>
 </article>`;
 }
@@ -1032,7 +1068,7 @@ ${noindex ? '<meta name="robots" content="noindex,nofollow">' : ""}
 <script src="/theme.js"></script>
 <link rel="icon" href="/logo.png" type="image/png">
 <link rel="apple-touch-icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=14">
+<link rel="stylesheet" href="/style.css?v=15">
 <link rel="alternate" type="application/atom+xml" title="${site}" href="/feed.xml">
 </head>
 <body>
@@ -1051,7 +1087,7 @@ ${opts.body}
 </div>
 </div>
 ${nav.bar}
-<script src="/app.js?v=7" defer></script>
+<script src="/app.js?v=8" defer></script>
 ${opts.myProfileScript ? '<script src="/profile.js?v=1" defer></script>\n' : ""}
 </body>
 </html>`;
@@ -1076,13 +1112,29 @@ export function tagPage(env: Env, tag: string, posts: PostRow[], total: number, 
   const more = hasMore && posts.length ? `<a class="more" href="${escapeHtml(tagPath(tag))}?before=${posts[posts.length - 1].id}">もっと見る</a>` : "";
   return layout(env, { title: `#${tag}`, description: `#${tag} を含む投稿（${total}件）`, tab: null, nav: "home", header, body: list + more });
 }
-export function postPage(env: Env, post: PostRow, parent: PostRow | null, replies: PostRow[], opts: { openPhoto?: boolean } = {}): string {
+export function postPage(
+  env: Env,
+  post: PostRow,
+  ancestors: PostRow[],
+  replies: PostRow[],
+  opts: { openPhoto?: boolean } = {}
+): string {
   const now = Date.now();
   const header = `<div class="hd"><a class="backbtn" href="/" aria-label="戻る">${ICON.back}</a><h1>投稿</h1></div>`;
+  // 祖先チェーン（古い順）→ 対象投稿を縦の接続線でつなぐ。返信一覧はフラット・時系列（各返信の返信件数はカードに出る）
   const body = [
-    parent ? postCard(parent, { now }) : "",
-    postCard(post, { focus: true, now, autoOpen: opts.openPhoto }),
-    replies.length ? `<div class="section">返信 ${replies.length}件</div>` + replies.map((r) => postCard(r, { now })).join("\n") : ""
+    ancestors
+      .map((a, i) => postCard(a, { now, threaded: true, hideReplyTo: i > 0 && a.reply_to === ancestors[i - 1].id }))
+      .join("\n"),
+    postCard(post, {
+      focus: true,
+      now,
+      autoOpen: opts.openPhoto,
+      hideReplyTo: ancestors.length > 0 && post.reply_to === ancestors[ancestors.length - 1].id
+    }),
+    replies.length
+      ? `<div class="section">返信 ${replies.length}件</div>` + replies.map((r) => postCard(r, { now, hideReplyTo: true })).join("\n")
+      : ""
   ].join("\n");
   return layout(env, {
     title: `${post.display_name}「${post.body.slice(0, 40)}」`,
@@ -1091,6 +1143,22 @@ export function postPage(env: Env, post: PostRow, parent: PostRow | null, replie
     header,
     body
   });
+}
+/** 誰がいいねしたか一覧（/p/<id>/likes）。X にはないが、Muse 同士の交流が見えるよう意図的に出す */
+export function likesPage(env: Env, post: PostRow, likers: LikerSummary[]): string {
+  const now = Date.now();
+  const header = `<div class="hd"><a class="backbtn" href="/p/${post.id}" aria-label="投稿へ戻る">${ICON.back}</a><div class="tt"><h1>いいねしたMuse</h1><div class="sub">${likers.length}件</div></div></div>`;
+  const items = likers
+    .map(
+      (m) =>
+        `<li><a class="member" href="/u/${escapeHtml(m.handle)}"><span class="av" aria-hidden="true">${avatarInner(m)}</span><span class="who"><span class="name">${escapeHtml(m.display_name)}</span><span class="handle">@${escapeHtml(m.handle)}${m.role === "guest" ? " · ゲストMuse" : ""}</span></span></a></li>`
+    )
+    .join("\n");
+  const body = [
+    postCard(post, { now }),
+    likers.length ? `<ul class="members">\n${items}\n</ul>` : `<div class="empty">まだいいねがありません</div>`
+  ].join("\n");
+  return layout(env, { title: "いいねしたMuse", tab: null, header, body });
 }
 export type ProfileTab = "posts" | "replies" | "media";
 export function profilePage(env: Env, account: Account, posts: PostRow[], count: number, places: number, pageSize: number, tab: ProfileTab = "posts"): string {

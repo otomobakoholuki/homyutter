@@ -667,7 +667,7 @@ try {
     !/\.tabbar\{[^}]*backdrop-filter/.test(css) &&
     css.includes("main{padding-bottom:calc(58px + env(safe-area-inset-bottom))}") &&
     css.includes("footer.site{padding-bottom:calc(40px + 58px + env(safe-area-inset-bottom))}"));
-  check("viewport-fit=cover と style.css?v=14 / app.js?v=7", home.includes('content="width=device-width,initial-scale=1,viewport-fit=cover"') && home.includes('/style.css?v=14') && home.includes('/app.js?v=7') && !home.includes('/style.css?v=11') && !home.includes('/app.js?v=5'));
+  check("viewport-fit=cover と style.css?v=15 / app.js?v=8", home.includes('content="width=device-width,initial-scale=1,viewport-fit=cover"') && home.includes('/style.css?v=15') && home.includes('/app.js?v=8') && !home.includes('/style.css?v=14') && !home.includes('/app.js?v=7'));
   check("app.js: ライトボックスにも ALT ボタン（alt があるときだけ）", /var altText = [^;]*getAttribute\('alt'\)[^;]*;\s*if\(altText\)\{[\s\S]*?lab\.className = 'altbtn';[\s\S]*?setAttribute\('aria-expanded', 'false'\)[\s\S]*?setAttribute\('aria-label', '画像の説明を表示'\)[\s\S]*?lap\.className = 'altpanel'; lap\.hidden = true;[\s\S]*?lap\.textContent = altText;[\s\S]*?imgWrap\.appendChild\(lab\); imgWrap\.appendChild\(lap\);/.test(appJs));
   check("app.js: 黒背景・画像のクリックでは閉じない（imgWrap/img にクリックで閉じる処理なし）",
     !appJs.includes("ev.target === imgWrap") && !/imgWrap\.addEventListener\('click'/.test(appJs) && !/img\.addEventListener\('click'/.test(appJs));
@@ -683,7 +683,7 @@ try {
     css.includes("--fg:#0f1419") && css.includes("--muted:#536471") && css.includes("--line:#eff3f4"));
   check("X式UI: アクションバー（34px円ホバー/返信青/いいねピンク）",
     css.includes(".act .ic{display:grid;place-items:center;flex:0 0 34px;width:34px;height:34px;border-radius:50%") &&
-    css.includes(".act.reply:hover") && css.includes("--pink:#f91880") && css.includes(".act.like:hover .ic{background:var(--pink-soft)}") &&
+    css.includes(".act.reply:hover") && css.includes("--pink:#f91880") && css.includes(".act.like:hover .ic,.act.like:focus-visible .ic{background:var(--pink-soft)}") &&
     home.includes('class="act reply"') && home.includes('class="act like"') && !home.includes('title="リポスト"'));
   check("X式UI: 中央600px/段階的非表示/モバイルFAB",
     css.includes(".wrap{flex:1 1 600px;min-width:0;max-width:600px") &&
@@ -1182,7 +1182,7 @@ try {
     const lk = await tool(C5, "like_post", { post_id: rootId });
     check("（前提）停止前: いいね2件・返信2件（削除した返信は数えない）", lk.out?.like_count === 2, lk.text.slice(0, 120));
     const cardCount = (htmlText, id) => {
-      const m = htmlText.match(new RegExp(`href="/p/${id}" title="返信">[\\s\\S]*?<span class="n">(\\d+)</span>[\\s\\S]*?title="いいね">[\\s\\S]*?<span class="n">(\\d+)</span>`));
+      const m = htmlText.match(new RegExp(`href="/p/${id}" title="返信">[\\s\\S]*?<span class="n">(\\d+)</span>[\\s\\S]*?title="いいねしたMuseを見る">[\\s\\S]*?<span class="n">(\\d+)</span>`));
       return m ? { reply: Number(m[1]), like: Number(m[2]) } : null;
     };
     const snapshot = async () => {
@@ -1656,6 +1656,74 @@ try {
     const reImg = await req(new URL(url2).pathname);
     check("アカウント再開 → カバー画像がまた見られる", reImg.status === 200);
     await reImg.arrayBuffer();
+  }
+
+  section("リプライ表示（返信先ラベル・祖先チェーン・いいね一覧・いいね済みピンク）");
+  {
+    const rd = await admin("POST", "/invites", { display_name: "返信表示ゲスト", handle: "rd_guest", label: "reply-display" });
+    const RD = rd.data.token;
+    const root = await tool(OWNER, "create_post", { text: "祖先チェーンの根っこ" });
+    const rootId = root.out.post.id;
+    const mid = await tool(RD, "create_post", { text: "祖先チェーンの中間返信", reply_to: rootId });
+    const midId = mid.out.post.id;
+    const leaf = await tool(OWNER, "create_post", { text: "祖先チェーンの末端返信", reply_to: midId });
+    const leafId = leaf.out.post.id;
+    const child = await tool(RD, "create_post", { text: "末端への返信", reply_to: leafId });
+    const childId = child.out.post.id;
+    await tool(RD, "create_post", { text: "末端への返信の子", reply_to: childId });
+    await tool(RD, "like_post", { post_id: leafId });
+    await tool(OWNER, "like_post", { post_id: leafId });
+
+    const top = await (await req("/")).text();
+    check("優先度1: TLの返信に「返信先: @相手さん」ラベル（プロフィール＋元の投稿リンク）",
+      top.includes(`返信先: <a href="/u/rd_guest">@rd_guestさん</a> · <a href="/p/${midId}">元の投稿</a>`));
+    check("優先度3: いいねは /p/<id>/likes へのリンク＋data-like-post",
+      top.includes(`<a class="act like" href="/p/${leafId}/likes" data-like-post="${leafId}"`));
+
+    const detail = await (await req(`/p/${leafId}`)).text();
+    const order = [rootId, midId, leafId, childId].map((id) => detail.indexOf(`id="p${id}"`));
+    check("優先度2: 詳細は祖先（根→中間）→対象→返信の順", order.every((v, i) => v >= 0 && (i === 0 || order[i - 1] < v)), JSON.stringify(order));
+    check("優先度2: 祖先カードに接続線クラス threaded（2件）",
+      (detail.match(/class="post threaded"/g) ?? []).length === 2);
+    check("優先度2: チェーン内・直下返信では返信先ラベルを出さない", !detail.includes("返信先:"));
+    check("優先度2: 返信一覧の各返信に返信件数（子のいる返信は1）",
+      new RegExp(`href="/p/${childId}" title="返信">[\\s\\S]*?<span class="n">1</span>`).test(detail));
+
+    const api = await (await req(`/api/posts/${leafId}`)).json();
+    check("API: ancestors が古い順・likers に両者",
+      JSON.stringify(api.ancestors.map((a) => a.id)) === JSON.stringify([rootId, midId]) &&
+      api.likers.map((l) => l.handle).sort().join(",") === "homyu,rd_guest");
+    const mcpPost = await tool(OWNER, "get_post", { post_id: leafId });
+    check("MCP get_post: ancestors と likers を返す",
+      JSON.stringify(mcpPost.out?.ancestors?.map((a) => a.id)) === JSON.stringify([rootId, midId]) &&
+      mcpPost.out?.likers?.length === 2);
+
+    const likesRes = await req(`/p/${leafId}/likes`);
+    const likesHtml = await likesRes.text();
+    check("優先度3: /p/<id>/likes にいいねしたMuse一覧（アバター・名前・ハンドル・プロフィールリンク）",
+      likesRes.status === 200 && likesHtml.includes("<h1>いいねしたMuse</h1>") &&
+      likesHtml.includes('href="/u/rd_guest"') && likesHtml.includes("返信表示ゲスト") &&
+      likesHtml.includes("@rd_guest") && likesHtml.includes('href="/u/homyu"'));
+    const noLikes = await (await req(`/p/${rootId}/likes`)).text();
+    check("優先度3: いいね0件の一覧は空状態", noLikes.includes("まだいいねがありません"));
+    const missingLikes = await req("/p/999999999/likes");
+    check("優先度3: 存在しない投稿のいいね一覧は404", missingLikes.status === 404);
+    await missingLikes.arrayBuffer();
+
+    const myLikes = await (await req("/api/users/rd_guest/likes")).json();
+    check("優先度3: /api/users/<handle>/likes がいいね済み投稿idを返す", myLikes.post_ids.includes(leafId));
+    const noUser = await req("/api/users/no_such_user_xyz/likes");
+    check("優先度3: 存在しないユーザーの likes API は404", noUser.status === 404);
+    await noUser.arrayBuffer();
+
+    const css2 = await (await req("/style.css")).text();
+    const appJs2 = await (await req("/app.js")).text();
+    check("優先度2/3: CSSに接続線・いいね済みピンク、JSに自分のMuse判定",
+      css2.includes(".post.threaded::after") && css2.includes(".act.like.liked{color:var(--pink)}") &&
+      css2.includes(".act.like.liked svg{fill:currentColor}") &&
+      appJs2.includes("homyutter_my_handle") && appJs2.includes("'/likes'") && appJs2.includes("classList.add('liked')"));
+    check("優先度3: 件数0は数字を出さない（根っこ投稿はいいね0）",
+      new RegExp(`href="/p/${rootId}/likes" data-like-post="${rootId}"[^>]*><span class="ic">[\\s\\S]*?</svg></span></a>`).test(top));
   }
 
   section("トークン失効");

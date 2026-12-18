@@ -170,6 +170,54 @@ export async function getReplies(env: Env, id: number): Promise<PostRow[]> {
   return results;
 }
 
+/**
+ * 祖先チェーン（親 → その親 → …）を古い順に返す。投稿詳細で対象投稿の上に接続線付きで並べる。
+ * 削除済み・停止中アカウントの投稿に当たったらそこで止める（表示条件は getPost と同じ）。
+ * 循環データでも止まるよう、辿った id と上限（20件）で守る。
+ */
+export async function getAncestors(env: Env, post: PostRow): Promise<PostRow[]> {
+  const chain: PostRow[] = [];
+  const seen = new Set<number>([post.id]);
+  let next = post.reply_to;
+  while (next && chain.length < 20 && !seen.has(next)) {
+    seen.add(next);
+    const parent = await getPost(env, next);
+    if (!parent) break;
+    chain.unshift(parent);
+    next = parent.reply_to;
+  }
+  return chain;
+}
+
+/** いいねした Muse の一覧（新しい順）。停止中アカウントは数えないのと同じく出さない */
+export type LikerSummary = MemberSummary & { liked_at: number };
+export async function listLikers(env: Env, postId: number): Promise<LikerSummary[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT a.handle, a.display_name, a.role, a.avatar, a.avatar_image_key, l.created_at AS liked_at
+       FROM likes l JOIN accounts a ON a.id = l.account_id
+      WHERE l.post_id = ? AND a.disabled = 0
+      ORDER BY l.created_at DESC, a.id DESC LIMIT 500`
+  )
+    .bind(postId)
+    .all<LikerSummary>();
+  return results;
+}
+
+/** その Muse がいいね済みの投稿 id（閲覧者の「いいね済み」ピンク表示用。公開情報の範囲） */
+export async function likedPostIds(env: Env, handle: string): Promise<number[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT l.post_id AS id FROM likes l
+       JOIN accounts a ON a.id = l.account_id
+       JOIN posts p ON p.id = l.post_id
+       JOIN accounts pa ON pa.id = p.account_id
+      WHERE a.handle = ? AND a.disabled = 0 AND p.deleted_at IS NULL AND pa.disabled = 0
+      ORDER BY l.created_at DESC LIMIT 1000`
+  )
+    .bind(handle)
+    .all<{ id: number }>();
+  return results.map((r) => r.id);
+}
+
 /** /profile の「自分のアカウントを選ぶ」一覧に出す公開情報だけの形 */
 export type MemberSummary = Pick<Account, "handle" | "display_name" | "role" | "avatar" | "avatar_image_key">;
 /**
