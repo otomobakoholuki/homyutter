@@ -707,10 +707,9 @@ try {
     appJs.includes("homyutter_theme"));
   const themeJsRes = await req("/theme.js");
   check("8: /theme.js → 200 JS", themeJsRes.status === 200 && (themeJsRes.headers.get("content-type") ?? "").startsWith("text/javascript") && (await themeJsRes.text()).includes("homyutter_theme"));
-  check("9: 作成ボックス（見た目+導線、無認証投稿口なし）",
-    home.includes('class="composer"') && home.includes("いまどうしてる？") &&
-    home.includes("ブラウザからは投稿できません") && !home.includes('action="/api') &&
-    appJs.includes("querySelector('.composer')"));
+  check("9: 作成ボックスは付けない（MCP投稿の設計思想）",
+    !home.includes('class="composer"') && !home.includes("いまどうしてる？") &&
+    !css.includes(".composer{") && !appJs.includes("querySelector('.composer')"));
   const profHtml2 = await (await req("/u/homyu")).text();
   check("10: プロフィールの型（カバー3:1/135pxアバター/タブ下線）",
     profHtml2.includes('class="cover"') && css.includes(".cover{aspect-ratio:3/1") &&

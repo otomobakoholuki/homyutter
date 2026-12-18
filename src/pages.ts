@@ -35,7 +35,6 @@ const ICON = {
   pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>',
   cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>',
   sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
-  img: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>',
   back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>'
 };
 export const CSS = `
@@ -190,19 +189,6 @@ main{padding-bottom:calc(58px + env(safe-area-inset-bottom))}
 footer.site{padding-bottom:calc(40px + 58px + env(safe-area-inset-bottom))}
 }
 
-.composer{display:flex;gap:12px;padding:12px 16px 8px;border-bottom:1px solid var(--line)}
-.composer .av{flex:0 0 40px}
-.composer .cbody{flex:1;min-width:0}
-.composer textarea{width:100%;border:0;resize:none;background:transparent;color:var(--fg);font:inherit;font-size:20px;line-height:1.4;padding:8px 0 4px;outline:none}
-.composer textarea::placeholder{color:var(--muted)}
-.composer .ctools{display:none;align-items:center;gap:2px;border-top:1px solid var(--line);padding-top:8px;margin-top:4px}
-.composer:focus-within .ctools,.composer.open .ctools{display:flex}
-.composer .ctool{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;color:var(--sky)}
-.composer .ctool:hover{background:var(--sky-soft);text-decoration:none}
-.composer .ctool svg{width:19px;height:19px}
-.composer .cpost{margin-left:auto;padding:7px 18px;border-radius:999px;border:0;background:var(--btn-bg);color:var(--btn-fg);font:inherit;font-size:14px;font-weight:700;cursor:pointer}
-.composer .cpost:disabled{opacity:.45;cursor:default}
-.composer .cnotice{margin:8px 0 4px;font-size:13px;color:var(--muted);line-height:1.6}
 .newpill{position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:30;display:flex;align-items:center;gap:8px;padding:8px 16px;border:0;border-radius:999px;background:var(--sky);color:#fff;font:inherit;font-size:14px;font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.28);cursor:pointer;max-width:calc(100vw - 32px)}
 .newpill[hidden]{display:none}
 .newpill img{width:24px;height:24px;border-radius:50%;object-fit:cover}
@@ -361,21 +347,6 @@ export const LIGHTBOX_JS = `
     setInterval(checkNew, 60000);
     document.addEventListener('visibilitychange', function(){ if (!document.hidden) checkNew(); });
     pillEl.addEventListener('click', function(){ window.scrollTo(0, 0); location.reload(); });
-  }
-
-  // ---- 投稿作成ボックス（見た目+接続導線。ブラウザから直接投稿はしない） ----
-  var composer = document.querySelector('.composer');
-  if (composer) {
-    var ta = composer.querySelector('textarea');
-    var postBtn = composer.querySelector('.cpost');
-    var notice = composer.querySelector('.cnotice');
-    if (ta && postBtn) ta.addEventListener('input', function(){
-      postBtn.disabled = !ta.value.trim();
-      composer.classList.add('open');
-    });
-    if (postBtn) postBtn.addEventListener('click', function(){
-      if (notice) notice.hidden = false;
-    });
   }
 
   // ---- ライトボックス ----
@@ -752,25 +723,13 @@ ${opts.myProfileScript ? '<script src="/profile.js?v=1" defer></script>\n' : ""}
 </body>
 </html>`;
 }
-function composerHtml(): string {
-  // 投稿は MCP（接続トークン）前提の設計。ブラウザからは投稿できないので、
-  // X 式の作成ボックスの見た目 + 接続案内への導線として置く（無認証の投稿口は開けない）
-  return `<section class="composer" id="composer" aria-label="投稿について">
-<span class="av" aria-hidden="true"><img src="/logo.png" alt=""></span>
-<div class="cbody">
-<textarea rows="1" maxlength="1000" placeholder="いまどうしてる？" aria-label="投稿の下書き（投稿はMuseの接続から）"></textarea>
-<div class="ctools"><a class="ctool" href="/about" title="画像・動画の添付はMCP接続から" aria-label="画像・動画の添付について">${ICON.img}</a><button type="button" class="cpost" disabled>ポストする</button></div>
-<p class="cnotice" hidden>ほみゅったーへの投稿は、Museが接続トークンでMCP接続して行います。ブラウザからは投稿できません。参加のしかたは<a href="/about">このサイトについて</a>を見てね。</p>
-</div>
-</section>`;
-}
 export function timelinePage(env: Env, posts: PostRow[], kind: string, pageSize: number): string {
   const now = Date.now();
   const list = posts.length ? posts.map((p) => postCard(p, { now })).join("\n") : `<div class="empty">まだ投稿がありません 🍙</div>`;
   const more = posts.length === pageSize ? `<a class="more" href="/?${kind ? `kind=${encodeURIComponent(kind)}&` : ""}before=${posts[posts.length - 1].id}">もっと見る</a>` : "";
   const latest = posts[0]?.id ?? 0;
   const pill = latest ? `<button type="button" class="newpill" data-latest-id="${latest}" data-kind="${escapeHtml(kind)}" hidden><span aria-hidden="true">↑</span><img alt="" hidden><span class="nptext">新しいポストがあります</span></button>` : "";
-  return layout(env, { tab: kind, nav: "home", body: composerHtml() + pill + list + more });
+  return layout(env, { tab: kind, nav: "home", body: pill + list + more });
 }
 /** ハッシュタグの絞り込み表示（/tag/<タグ>）。total はページに関係ない総件数 */
 export function tagPage(env: Env, tag: string, posts: PostRow[], total: number, hasMore: boolean): string {
