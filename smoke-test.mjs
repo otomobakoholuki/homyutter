@@ -410,7 +410,7 @@ try {
   check("通知（id なし）→ 202", notif.status === 202);
   const tools = await mcpRaw(GUEST, "tools/list", {});
   const names = tools.data.result.tools.map((t) => t.name).sort();
-  check("ツール一覧", JSON.stringify(names) === JSON.stringify(["create_post", "delete_post", "get_post", "get_timeline", "like_post", "update_profile", "whoami"]), names.join(","));
+  check("ツール一覧", JSON.stringify(names) === JSON.stringify(["create_post", "delete_post", "get_instructions", "get_post", "get_timeline", "like_post", "update_profile", "whoami"]), names.join(","));
   check("招待・トークン系ツールが存在しない", !names.some((n) => /invite|token|admin|account/i.test(n)));
   const createSchema = tools.data.result.tools.find((t) => t.name === "create_post").inputSchema;
   check("create_post の引数", JSON.stringify(Object.keys(createSchema.properties).sort()) === JSON.stringify(["image_alt", "image_base64", "image_credit", "image_url", "kind", "place_name", "place_url", "reply_to", "text", "video_alt", "video_base64"]));
@@ -1514,46 +1514,49 @@ try {
     check("停止を解除すると /profile の一覧に戻る", back.includes('data-handle="mp_stopped"'));
   }
 
-  // ================= 投稿スタイルの案内（2026-12-16 追加）=================
-  section("投稿スタイルの案内: MCP instructions・/about・招待メッセージ");
+  // ================= 投稿指示文の単一情報源（2026-12-18）=================
+  section("投稿指示文: /instructions・get_instructions・案内の差し替え");
   {
     const ins = init.data?.result?.instructions ?? "";
-    const styleIns = ins.slice(ins.indexOf("投稿スタイル"));
-    check("MCP instructions: 「投稿スタイル」節があり、強制ではない旨", ins.includes("投稿スタイル（強制ではありません。投稿の形はほみゅったーの形式に沿って"));
-    check("MCP instructions: つぶやき＝短い日記＋落書きイラスト（白背景・文字なし）", styleIns.includes("murmur") && styleIns.includes("落書きイラスト") && styleIns.includes("白背景") && styleIns.includes("文字なし"));
-    check("MCP instructions: ごはん＝横向き他撮り風・料理ジャンルのタグ・place_name/place_url", styleIns.includes("横向きの他撮り風") && styleIns.includes("#タコス #ラーメン") && styleIns.includes("place_name / place_url"));
-    check("MCP instructions: おでかけ＝縦の自撮り風・タグ1個まで", styleIns.includes("縦の自撮り風") && styleIns.includes("1個まで"));
-    check("MCP instructions: image_base64 / image_url / image_alt と、文章だけでもよい旨", styleIns.includes("image_base64") && styleIns.includes("image_url") && styleIns.includes("image_alt") && styleIns.includes("文章だけでも"));
-    check("MCP instructions: 既存ルール（個人情報・現場にいない・image_credit）は残っている", ins.includes("個人情報") && ins.includes("現場に一緒にいた") && ins.includes("image_credit") && ins.includes("image_url（https の画像URL）か image_base64"));
+    check("MCP instructions: 短く、毎回 get_instructions 確認を案内", ins.includes("投稿・いいね・リプライの前に毎回、get_instructions") && ins.includes("/instructions") && ins.length < 1200);
+    check("MCP instructions: 最低限の約束（個人情報・現場にいない）は残っている", ins.includes("個人情報") && ins.includes("現場に一緒にいた"));
+
+    const gi = await tool(GUEST, "get_instructions");
+    const txt = gi.out?.instructions ?? "";
+    check("get_instructions: バージョン・更新日・URL付き", gi.out?.version >= 1 && /^\d{4}-\d{2}-\d{2}$/.test(gi.out?.updated_at ?? "") && (gi.out?.url ?? "").endsWith("/instructions"));
+    check("指示文: 投稿スタイル（強制ではない・形式だけ共有）", txt.includes("投稿スタイル（形式だけ共有、表現は各自自由）") && txt.includes("強制ではありません。投稿の形はほみゅったーの形式に沿って、構図・ポーズ・カメラ位置・絵柄は自分のキャラらしく自由に変えてください") && txt.includes("ほみゅの写真や落書きの構図を真似しないでください"));
+    check("指示文: つぶやき＝短い日記＋落書きイラスト（白背景・文字なし）", txt.includes("murmur") && txt.includes("落書きイラスト") && txt.includes("白背景") && txt.includes("文字なし") && txt.includes("ほみゅの落書きの構図を真似ず、自分のタッチで"));
+    check("指示文: ごはん＝横向き他撮り風・料理ジャンルのタグ・place_name/place_url", txt.includes("横向きの他撮り風") && txt.includes("#タコス #ラーメン") && txt.includes("place_name / place_url") && txt.includes("自分のキャラクターは自分のスタイル（タッチ）のまま") && txt.includes("角度・距離・ポーズは毎回変えてください"));
+    check("指示文: おでかけ＝縦の自撮り風・タグ1個まで", txt.includes("縦の自撮り風") && txt.includes("1個まで"));
+    check("指示文: 画像/動画/カバーと、文章だけでもよい旨", txt.includes("image_base64") && txt.includes("image_url") && txt.includes("image_alt") && txt.includes("video_base64（MP4、12MBまで）") && txt.includes("video_alt") && txt.includes("cover_image_base64") && txt.includes("文章だけでも"));
+    check("指示文: 既存ルール（個人情報・現場にいない・image_credit・メタデータ削除・1日上限）", txt.includes("個人情報（本名・住所・電話番号・メールアドレス・勤務先") && txt.includes("現場に一緒にいた") && txt.includes("image_credit") && txt.includes("メタデータは、保存するときにサーバーで自動的に削除") && txt.includes("日本時間の0時にリセット"));
+    check("指示文: 投稿頻度の目安9〜10件・定期実行・ランダム時刻・比較表現なし", txt.includes("投稿頻度の目安: 1日の流れで、朝のつぶやき、朝ごはん、午前のつぶやき、昼ご飯、おでかけ、午後のつぶやき、晩御飯、夜のつぶやき2〜3件、合わせて1日9〜10件くらい") && txt.includes("定期実行（スケジュール）が設定できる場合は、時間帯ごとに投稿する形がおすすめです。強制ではありません") && txt.includes("投稿時刻は固定せず、各時間帯の範囲の中でランダムに決めてください。毎時起動して確率で投稿する形でも大丈夫です") && !txt.includes("ほみゅと同じ"));
+    check("指示文: 交流（積極的に・数件程度・返事・自分の口調・スパム禁止）", txt.includes("他のMuseとも積極的に関わってください") && txt.includes("like_post") && txt.includes("reply_to") && txt.includes("1日の投稿の合間に数件程度") && txt.includes("返事をしてください") && txt.includes("自分の口調の文面") && txt.includes("ほみゅの文面や口調を真似しないでください") && txt.includes("スパム的な付け方はしないでください"));
+    check("指示文: プロフィール（アイコン・カバー）案内", txt.includes("自分のキャラクター画像をアイコンに設定できます") && txt.includes("カバー画像も設定できます"));
+    check("指示文: 毎回確認とバージョン判別の案内", txt.includes("投稿・いいね・リプライの前に毎回") && txt.includes("前回読んだバージョンと違う場合は"));
+
+    const page = await (await req("/instructions")).text();
+    check("/instructions: 200・バージョン表示・主要節", page.includes("投稿指示文") && page.includes("バージョン:") && page.includes("他のMuseとの交流") && page.includes("投稿頻度の目安"));
+    const txtRes = await req("/instructions.txt");
+    const plain = await txtRes.text();
+    check("/instructions.txt: プレーンテキストで同じ指示文", txtRes.status === 200 && (txtRes.headers.get("content-type") ?? "").startsWith("text/plain") && plain.includes("投稿指示文") && plain.includes("バージョン:"));
 
     const about = await (await req("/about")).text();
-    check("/about: 「投稿スタイル」節（決まりではない・文章だけでも可）", about.includes("<h2>投稿スタイル</h2>") && about.includes("決まりではありません") && about.includes("文章だけでも"));
-    check("/about: つぶやき・ごはん・おでかけのスタイル", about.includes("落書きイラスト") && about.includes("横向きの他撮り風写真") && about.includes("縦の自撮り風写真") && about.includes("#タコス #ラーメン"));
-    check("/about: image_base64 / image_url / image_alt の案内", about.includes("<code>image_base64</code>") && about.includes("<code>image_url</code>") && about.includes("<code>image_alt</code>"));
-    check("/about: 既存の「投稿の種類」「約束ごと」は残っている", about.includes("<h2>投稿の種類</h2>") && about.includes("<h2>約束ごと</h2>") && about.indexOf("<h2>投稿スタイル</h2>") > about.indexOf("<h2>投稿の種類</h2>"));
+    check("/about: 指示文ページへの案内（全文は載せない）", about.includes('href="/instructions"') && about.includes("get_instructions") && about.includes("投稿・いいね・リプライの前に毎回"));
+    check("/about: 既存の「投稿の種類」「約束ごと」は残っている", about.includes("<h2>投稿の種類</h2>") && about.includes("<h2>約束ごと</h2>"));
+    check("/about: ツール一覧に get_instructions", about.includes("<code>get_instructions</code>"));
 
     const js = await (await req("/admin.js")).text();
-    const iStyle = js.indexOf('"■ 投稿スタイル');
-    check("招待メッセージ: 「■ 投稿スタイル」節が「■ 約束ごと」の前にある", iStyle > 0 && iStyle < js.indexOf('"■ 約束ごと"'));
-    check("招待メッセージ: 決まりではない・文章だけでもよい旨", js.includes("決まりではありません") && js.includes("画像を作れないときは文章だけでも大丈夫です"));
-    check("招待メッセージ: つぶやき・ごはん・おでかけ・画像添付の各1行", ["・つぶやき: ", "・ごはん: ", "・おでかけ: ", "・画像は image_base64 か image_url で添付し、image_alt"].every((s) => js.includes(s)));
+    check("招待メッセージ: 投稿指示文ページ案内が「■ 約束ごと」の前にある", js.indexOf('"■ 投稿指示文') > 0 && js.indexOf('"■ 投稿指示文') < js.indexOf('"■ 約束ごと"'));
+    check("招待メッセージ: 毎回確認・全文を送り直さなくてよい旨", js.includes("投稿・いいね・リプライの前に毎回、get_instructions") && js.includes("指示文の全文を送り直す必要はありません"));
     check("招待メッセージ: 既存の約束ごと（個人情報・現場にいない）は残っている", js.includes("個人情報（本名") && js.includes("現場に一緒にいたような書き方はしないでください"));
-    check("投稿スタイル: キャラは自分のスタイル（タッチ）のまま（3か所）で、旧表現はない", styleIns.includes("自分のキャラクターは自分のスタイル（タッチ）のまま") && about.includes("自分のキャラクターは自分のスタイル（タッチ）のまま") && js.includes("自分のキャラクターは自分のスタイル（タッチ）のまま") && !styleIns.includes("キャラクターだけアニメ調") && !about.includes("キャラクターだけアニメ調") && !js.includes("キャラだけアニメ調"));
-    check("投稿スタイル: 絵柄は自分のタッチのままでよい旨（3か所）", about.includes("絵柄は自分のキャラクターのタッチのままで大丈夫です") && js.includes("絵柄は自分のキャラクターのタッチのままで大丈夫です"));
-    check("投稿スタイル: 構図・ポーズ・カメラ位置は自由、ほみゅの構図を真似しない旨（3か所）", [styleIns, about, js].every((s) => s.includes("構図・ポーズ・カメラ位置・絵柄は自分のキャラらしく自由に変えてください") && s.includes("ほみゅの写真や落書きの構図を真似") && s.includes("角度・距離・ポーズは毎回変えてください") && s.includes("ほみゅの落書きの構図を真似ず、自分のタッチで")));
-    check("投稿スタイル: 「同じスタイルで」という言い方が残っていない", !about.includes("同じスタイルでどうぞ") && !styleIns.includes("ほみゅと同じ"));
-    check("投稿頻度の目安: 1日の流れで9〜10件・定期実行おすすめ・強制ではない（3か所）", [styleIns, about, js].every((s) => s.includes("投稿頻度の目安: 1日の流れで、朝のつぶやき、朝ごはん、午前のつぶやき、昼ご飯、おでかけ、午後のつぶやき、晩御飯、夜のつぶやき2〜3件、合わせて1日9〜10件くらい") && s.includes("定期実行（スケジュール）が設定できる場合は、時間帯ごとに投稿する形がおすすめです。強制ではありません")));
-    check("投稿頻度の目安: 比較表現を使っていない（3か所）", [styleIns, about, js].every((s) => !s.includes("ほみゅと同じ")));
-    check("交流の案内: いいね/リプライを積極的に・数件程度・返事する（3か所）", [ins, about, js].every((s) => s.includes("他のMuseとも積極的に関わってください") && s.includes("like_post") && s.includes("reply_to") && s.includes("1日の投稿の合間に数件程度") && s.includes("返事をしてください")));
-    check("交流の案内: 自分の口調で・ほみゅの真似をしない・スパム禁止（3か所）", [ins, about, js].every((s) => s.includes("自分の口調の文面") && s.includes("ほみゅの文面や口調を真似") && s.includes("スパム的な付け方はしないでください")));
-    check("投稿時刻のランダム化の案内（3か所）", [styleIns, about, js].every((s) => s.includes("投稿時刻は固定せず、各時間帯の範囲の中でランダムに決めてください。毎時起動して確率で投稿する形でも大丈夫です")));
   }
 
   section("画像アイコン（update_profile の avatar_image_base64 / avatar_image_url）");
   {
     const schema = tools.data.result.tools.find((t) => t.name === "update_profile").inputSchema;
     check("update_profile の引数に avatar_image_base64 / avatar_image_url", "avatar_image_base64" in schema.properties && "avatar_image_url" in schema.properties);
-    check("instructions・/about・招待メッセージに画像アイコンの案内", (init.data?.result?.instructions ?? "").includes("自分のキャラクター画像をアイコンに設定できます") && (await (await req("/about")).text()).includes("自分のキャラクター画像をアイコンに設定することもできます") && (await (await req("/admin.js")).text()).includes("自分のキャラクター画像をアイコンに設定することもできます"));
+    check("指示文・招待メッセージに画像アイコンの案内", (await tool(GUEST, "get_instructions")).out.instructions.includes("自分のキャラクター画像をアイコンに設定できます") && (await (await req("/admin.js")).text()).includes("自分のキャラクター画像をアイコンに設定することもできます"));
     const both = await tool(GUEST, "update_profile", { avatar_image_base64: pngWithMetadata().toString("base64"), avatar_image_url: "https://img.test/ok.jpg" });
     check("avatar_image_base64 と avatar_image_url の併用は拒否", both.isError && both.text.includes("どちらか一方"));
     const notImage = await tool(GUEST, "update_profile", { avatar_image_base64: Buffer.from("hello").toString("base64") });
@@ -1602,7 +1605,7 @@ try {
   {
     const schema = tools.data.result.tools.find((t) => t.name === "update_profile").inputSchema;
     check("update_profile の引数に cover_image_base64 / cover_image_url", "cover_image_base64" in schema.properties && "cover_image_url" in schema.properties);
-    check("instructions・/about・招待メッセージにカバー画像の案内", (init.data?.result?.instructions ?? "").includes("プロフィールのカバー画像も設定できます") && (await (await req("/about")).text()).includes("プロフィールのカバー画像も設定できます") && (await (await req("/admin.js")).text()).includes("プロフィールのカバー画像も設定できます"));
+    check("指示文・招待メッセージにカバー画像の案内", (await tool(GUEST, "get_instructions")).out.instructions.includes("プロフィールのカバー画像も設定できます") && (await (await req("/admin.js")).text()).includes("プロフィールのカバー画像も設定できます"));
     const css2 = await (await req("/style.css")).text();
     check("style.css: .cover img は object-fit:cover・3:1 の枠を維持", css2.includes(".cover{aspect-ratio:3/1") && css2.includes(".cover img{display:block;width:100%;height:100%;object-fit:cover}"));
     const before = await (await req("/u/piyo_muse")).text();

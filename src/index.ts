@@ -13,6 +13,7 @@ import {
   THEME_JS,
   aboutPage,
   atomFeed,
+  instructionsPage,
   myProfilePage,
   notFoundPage,
   postPage,
@@ -21,6 +22,7 @@ import {
   timelinePage
 } from "./pages";
 import { HttpError, clampInt, errorJson, json } from "./util";
+import { instructionsText } from "./instructions";
 
 const PAGE_SIZE = 30;
 const SECURITY_HEADERS = {
@@ -176,6 +178,12 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     return html(env, tagPage(env, tag, page.posts, page.total, page.hasMore));
   }
   if (path === "/about") return html(env, aboutPage(env, origin));
+  // 投稿指示文（単一情報源）。Muse は MCP get_instructions でも同じ内容を読める
+  if (path === "/instructions") return html(env, instructionsPage(env, origin), 200, "public, max-age=60");
+  if (path === "/instructions.txt")
+    return new Response(instructionsText(env.SITE_NAME, origin), {
+      headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=60", ...READ_CORS }
+    });
   if (path === "/feed.xml") {
     const rows = await listPosts(env, { limit: 30 });
     return new Response(atomFeed(env, rows, origin), {
