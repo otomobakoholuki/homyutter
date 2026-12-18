@@ -667,7 +667,7 @@ try {
     !/\.tabbar\{[^}]*backdrop-filter/.test(css) &&
     css.includes("main{padding-bottom:calc(58px + env(safe-area-inset-bottom))}") &&
     css.includes("footer.site{padding-bottom:calc(40px + 58px + env(safe-area-inset-bottom))}"));
-  check("viewport-fit=cover と style.css?v=13 / app.js?v=7", home.includes('content="width=device-width,initial-scale=1,viewport-fit=cover"') && home.includes('/style.css?v=13') && home.includes('/app.js?v=7') && !home.includes('/style.css?v=11') && !home.includes('/app.js?v=5'));
+  check("viewport-fit=cover と style.css?v=14 / app.js?v=7", home.includes('content="width=device-width,initial-scale=1,viewport-fit=cover"') && home.includes('/style.css?v=14') && home.includes('/app.js?v=7') && !home.includes('/style.css?v=11') && !home.includes('/app.js?v=5'));
   check("app.js: ライトボックスにも ALT ボタン（alt があるときだけ）", /var altText = [^;]*getAttribute\('alt'\)[^;]*;\s*if\(altText\)\{[\s\S]*?lab\.className = 'altbtn';[\s\S]*?setAttribute\('aria-expanded', 'false'\)[\s\S]*?setAttribute\('aria-label', '画像の説明を表示'\)[\s\S]*?lap\.className = 'altpanel'; lap\.hidden = true;[\s\S]*?lap\.textContent = altText;[\s\S]*?imgWrap\.appendChild\(lab\); imgWrap\.appendChild\(lap\);/.test(appJs));
   check("app.js: 黒背景・画像のクリックでは閉じない（imgWrap/img にクリックで閉じる処理なし）",
     !appJs.includes("ev.target === imgWrap") && !/imgWrap\.addEventListener\('click'/.test(appJs) && !/img\.addEventListener\('click'/.test(appJs));
@@ -748,7 +748,7 @@ try {
     appJs.includes("'返信をポスト'") && appJs.includes("'ポストを表示'") && appJs.includes("replyPill.setAttribute('href', postHref);") &&
     appJs.includes("navigator.share") && appJs.includes("navigator.clipboard.writeText"));
   check("ビューア: FLIP 共有要素遷移（サムネイル矩形から拡大・縮小、背景暗転、reduced-motion 無効）",
-    css.includes(".lb{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,0);display:flex}") &&
+    css.includes(".lb{position:fixed;inset:0;height:100dvh;z-index:50;background:rgba(0,0,0,0);display:flex}") &&
     appJs.includes("getBoundingClientRect") && appJs.includes("flipTransform") && appJs.includes("s.animateClose = function(done)") &&
     appJs.includes("prefers-reduced-motion: reduce") && appJs.includes("setBg(0); setUi(0);") && appJs.includes("setBg(1);"));
   check("ビューア: 縦ドラッグ追従（移動・縮小・暗転が薄れる）＋閾値未満スナップバック",
@@ -757,7 +757,7 @@ try {
     appJs.includes("else if (!reducedMotion) snapBack();") && css.includes("touch-action:none"));
   check("style.css: モバイル(820px以下)は全画面黒・contain・パネル/×/トグル非表示・下部ピル表示",
     /@media \(max-width:820px\)\{\n\.lb\{flex-direction:column;touch-action:none\}\n\.lb-x,\.lb-panel-toggle,\.lb-panel,\.lb-acts\{display:none\}\n\.lb-back,\.lb-more\{display:grid\}\n\.lb-mbar\{display:block\}/.test(css) &&
-    css.includes(".lb-img img{position:absolute;inset:0;width:100%;height:100%;max-width:none;max-height:none;object-fit:contain}") &&
+    css.includes(".lb-img img{position:absolute;inset:0;width:100%;height:100%;max-width:none;max-height:none;object-fit:contain;object-position:center}") && css.includes(".lb-mbar{position:fixed;left:0;right:0;bottom:0;z-index:60;") &&
     css.includes(".lb-back,.lb-more,.lb-mbar{display:none}") && css.includes(".lb-pills .act{") && css.includes(".lb-replypill{display:block;") &&
     !css.includes(".lb{flex-direction:column;overflow-y:auto}"));
   check("style.css: パネルを閉じると画像全幅（トグル・次へも右端へ）", css.includes(".lb.nopanel .lb-next,.lb.nopanel .lb-panel-toggle{right:12px}"));
@@ -940,7 +940,7 @@ try {
     check("/admin にアカウント一覧と投稿削除の欄", page.includes('id="list"') && page.includes('id="del-form"'));
     check("/admin に外部リソースなし（http(s):// の src/href なし）・インラインスクリプトなし", !/(src|href)="https?:/i.test(page) && !/<script(?![^>]*\bsrc=)[^>]*>/i.test(page) && !/\son[a-z]+="/i.test(page));
     check("/admin にトークンらしき文字列が埋め込まれていない", !/hmy_[A-Za-z0-9_-]{16,}/.test(page));
-    check("/admin はダークモード対応のテーマ変数とスタイルを使う", page.includes("/style.css?v=13") && page.includes("var(--card)") && !page.includes("var(--accent)"));
+    check("/admin はダークモード対応のテーマ変数とスタイルを使う", page.includes("/style.css?v=14") && page.includes("var(--card)") && !page.includes("var(--accent)"));
     const js = await (await req("/admin.js")).text();
     let parses = true;
     try { new Function(js); } catch (e) { parses = String(e); }

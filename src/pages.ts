@@ -210,7 +210,7 @@ button.navlink{border:0;background:none;font:inherit;cursor:pointer;text-align:l
 @media (min-width:821px){.lb-panel-toggle{right:392px}}
 .lb.nopanel .lb-panel{display:none}
 .lb.nopanel .lb-next,.lb.nopanel .lb-panel-toggle{right:12px}
-.lb{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,0);display:flex}
+.lb{position:fixed;inset:0;height:100dvh;z-index:50;background:rgba(0,0,0,0);display:flex}
 .lb-img img{will-change:transform}
 .lb-back,.lb-more,.lb-mbar{display:none}
 .lb-back,.lb-more{position:fixed;top:calc(10px + env(safe-area-inset-top));z-index:60;width:36px;height:36px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;place-items:center;padding:0;cursor:pointer}
@@ -222,7 +222,7 @@ button.navlink{border:0;background:none;font:inherit;cursor:pointer;text-align:l
 .lb-menu a:hover,.lb-menu button:hover{background:var(--hover);text-decoration:none}
 .lb-toast{position:fixed;left:50%;bottom:calc(140px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:62;padding:8px 16px;border-radius:999px;background:var(--sky);color:#fff;font-size:14px;font-weight:700;max-width:calc(100vw - 32px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lb-toast[hidden]{display:none}
-.lb-mbar{flex:none;background:#000;padding:8px 12px calc(10px + env(safe-area-inset-bottom))}
+.lb-mbar{position:fixed;left:0;right:0;bottom:0;z-index:60;background:linear-gradient(transparent,rgba(0,0,0,.72) 38%);padding:34px 12px calc(10px + env(safe-area-inset-bottom))}
 .lb-pills{display:flex;align-items:center;gap:8px}
 .lb-pills .act{gap:2px;min-height:36px;padding:0 12px 0 4px;border-radius:999px;background:rgba(255,255,255,.14);color:#fff}
 .lb-pills .act .ic{flex-basis:28px;width:28px;height:28px}
@@ -236,7 +236,7 @@ button.navlink{border:0;background:none;font:inherit;cursor:pointer;text-align:l
 .lb-x svg{width:20px;height:20px}
 .lb-img{flex:1;min-width:0;display:grid;place-items:center;position:relative}
 .lb-img .altpanel{border-radius:0;max-height:60%;overflow-y:auto}
-.lb-img img{max-width:100%;max-height:100%;object-fit:contain}
+.lb-img img{max-width:100%;max-height:100%;object-fit:contain;object-position:center}
 .lb-panel{flex:0 0 380px;width:380px;background:var(--card);color:var(--fg);overflow-y:auto;padding:14px 16px 32px}
 .lb-panel .meta{align-items:center}
 .lb-panel .meta .time{margin-left:auto}
@@ -250,7 +250,8 @@ button.navlink{border:0;background:none;font:inherit;cursor:pointer;text-align:l
 .lb-back,.lb-more{display:grid}
 .lb-mbar{display:block}
 .lb-img{min-height:0}
-.lb-img img{position:absolute;inset:0;width:100%;height:100%;max-width:none;max-height:none;object-fit:contain}
+.lb-img img{position:absolute;inset:0;width:100%;height:100%;max-width:none;max-height:none;object-fit:contain;object-position:center}
+.lb-img .altbtn{bottom:calc(132px + env(safe-area-inset-bottom))}
 .lb-nav{width:36px;height:36px;background:rgba(0,0,0,.55)}
 .lb-prev{left:8px}.lb-next{right:8px}
 }
@@ -1030,7 +1031,7 @@ ${noindex ? '<meta name="robots" content="noindex,nofollow">' : ""}
 <script src="/theme.js"></script>
 <link rel="icon" href="/logo.png" type="image/png">
 <link rel="apple-touch-icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=13">
+<link rel="stylesheet" href="/style.css?v=14">
 <link rel="alternate" type="application/atom+xml" title="${site}" href="/feed.xml">
 </head>
 <body>
