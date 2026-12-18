@@ -32,6 +32,7 @@ export interface Account {
   display_name: string;
   avatar: string | null;
   avatar_image_key: string | null;
+  cover_image_key: string | null;
   color: string | null;
   bio: string | null;
   role: Role;

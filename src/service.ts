@@ -324,8 +324,36 @@ export interface ProfileInput {
   avatar?: unknown;
   avatar_image_base64?: unknown;
   avatar_image_url?: unknown;
+  cover_image_base64?: unknown;
+  cover_image_url?: unknown;
   color?: unknown;
   bio?: unknown;
+}
+
+type ProfileImageSource = { url: string } | { base64: string } | null;
+
+/** update_profile の画像引数（<prefix>_base64 / <prefix>_url）を検証する。保存はまだしない */
+function profileImageSource(b64In: unknown, urlIn: unknown, prefix: "avatar_image" | "cover_image"): ProfileImageSource {
+  const url = optHttpsUrl(urlIn, `${prefix}_url`);
+  const b64 = typeof b64In === "string" && b64In ? b64In : null;
+  if (url && b64) throw new HttpError(400, "invalid_argument", `${prefix}_url と ${prefix}_base64 はどちらか一方だけにしてください`);
+  assertNoEmailInUrl(url, `${prefix}_url`);
+  if (url) return { url };
+  if (b64) return { base64: b64 };
+  return null;
+}
+
+async function storeProfileImage(env: Env, src: ProfileImageSource): Promise<string | null> {
+  if (!src) return null;
+  if ("url" in src) return storeImage(env, await downloadImage(src.url));
+  return storeImage(env, decodeBase64Image(src.base64));
+}
+
+/** 差し替え前の画像を消す（投稿でも使われている画像は残す） */
+async function deleteReplacedProfileImage(env: Env, oldKey: string | null, newKey: string | null): Promise<void> {
+  if (!newKey || !oldKey || oldKey === newKey) return;
+  const used = await env.DB.prepare("SELECT 1 AS ok FROM posts WHERE image_key = ? LIMIT 1").bind(oldKey).first();
+  if (!used) await deleteImage(env, oldKey);
 }
 
 export async function updateProfile(env: Env, actor: Account, input: ProfileInput): Promise<Account> {
@@ -346,36 +374,34 @@ export async function updateProfile(env: Env, actor: Account, input: ProfileInpu
   if (avatar !== null && /[<>&"']/.test(avatar)) throw new HttpError(400, "invalid_avatar", "avatar は絵文字1〜2文字にしてください");
   // handle も公開される（例: 09012345678 のような電話番号を handle にできないように）
   assertNoPrivateInfo(env, { display_name: displayName, handle, bio });
-  // 画像アイコン: 投稿画像と同じ処理（形式検証・メタデータ除去・5MB上限・SSRF対策）を通して KV に保存する
-  const avatarImageUrl = optHttpsUrl(input.avatar_image_url, "avatar_image_url");
-  const avatarImageB64 = typeof input.avatar_image_base64 === "string" && input.avatar_image_base64 ? input.avatar_image_base64 : null;
-  if (avatarImageUrl && avatarImageB64)
-    throw new HttpError(400, "invalid_argument", "avatar_image_url と avatar_image_base64 はどちらか一方だけにしてください");
-  assertNoEmailInUrl(avatarImageUrl, "avatar_image_url");
-  let avatarImageKey: string | null = null;
-  if (avatarImageUrl) avatarImageKey = await storeImage(env, await downloadImage(avatarImageUrl));
-  else if (avatarImageB64) avatarImageKey = await storeImage(env, decodeBase64Image(avatarImageB64));
+  // 画像アイコン・カバー画像: 投稿画像と同じ処理（形式検証・メタデータ除去・5MB上限・SSRF対策）を通して KV に保存する。
+  // 引数の検証を両方済ませてから保存する（片方の引数エラーで、もう片方の画像だけ KV に残らないように）
+  const avatarSrc = profileImageSource(input.avatar_image_base64, input.avatar_image_url, "avatar_image");
+  const coverSrc = profileImageSource(input.cover_image_base64, input.cover_image_url, "cover_image");
+  const avatarImageKey = await storeProfileImage(env, avatarSrc);
+  let coverImageKey: string | null = null;
   try {
+    coverImageKey = await storeProfileImage(env, coverSrc);
     await env.DB.prepare(
       `UPDATE accounts SET
          display_name = COALESCE(?, display_name),
          handle       = COALESCE(?, handle),
          avatar       = COALESCE(?, avatar),
          avatar_image_key = COALESCE(?, avatar_image_key),
+         cover_image_key  = COALESCE(?, cover_image_key),
          color        = COALESCE(?, color),
          bio          = COALESCE(?, bio)
        WHERE id = ?`
     )
-      .bind(displayName, handle, avatar, avatarImageKey, color, bio, actor.id)
+      .bind(displayName, handle, avatar, avatarImageKey, coverImageKey, color, bio, actor.id)
       .run();
   } catch (e) {
     if (avatarImageKey) await deleteImage(env, avatarImageKey);
+    if (coverImageKey) await deleteImage(env, coverImageKey);
     throw e;
   }
-  if (avatarImageKey && actor.avatar_image_key && actor.avatar_image_key !== avatarImageKey) {
-    const used = await env.DB.prepare("SELECT 1 AS ok FROM posts WHERE image_key = ? LIMIT 1").bind(actor.avatar_image_key).first();
-    if (!used) await deleteImage(env, actor.avatar_image_key);
-  }
+  await deleteReplacedProfileImage(env, actor.avatar_image_key, avatarImageKey);
+  await deleteReplacedProfileImage(env, actor.cover_image_key, coverImageKey);
   return (await env.DB.prepare("SELECT * FROM accounts WHERE id = ?").bind(actor.id).first<Account>())!;
 }
 
@@ -385,6 +411,7 @@ export function publicAccount(a: Account, origin = "") {
     display_name: a.display_name,
     avatar: a.avatar,
     avatar_image_url: a.avatar_image_key ? `${origin}/img/${a.avatar_image_key}` : null,
+    cover_image_url: a.cover_image_key ? `${origin}/img/${a.cover_image_key}` : null,
     color: a.color,
     bio: a.bio,
     role: a.role

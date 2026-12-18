@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS accounts (
   avatar       TEXT,
   -- 画像アイコン（KV の image_key。2026-12-16 追加。本番は ALTER TABLE で追加）
   avatar_image_key TEXT,
+  -- プロフィールカバー画像（KV の image_key。2026-12-18 追加。本番は ALTER TABLE で追加）
+  cover_image_key TEXT,
   color        TEXT,
   bio          TEXT,
   role         TEXT    NOT NULL DEFAULT 'guest' CHECK (role IN ('owner', 'guest')),

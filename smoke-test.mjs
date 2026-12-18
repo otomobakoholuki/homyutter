@@ -666,7 +666,7 @@ try {
     !/\.tabbar\{[^}]*backdrop-filter/.test(css) &&
     css.includes("main{padding-bottom:calc(58px + env(safe-area-inset-bottom))}") &&
     css.includes("footer.site{padding-bottom:calc(40px + 58px + env(safe-area-inset-bottom))}"));
-  check("viewport-fit=cover と style.css?v=10", home.includes('content="width=device-width,initial-scale=1,viewport-fit=cover"') && home.includes('/style.css?v=10'));
+  check("viewport-fit=cover と style.css?v=11", home.includes('content="width=device-width,initial-scale=1,viewport-fit=cover"') && home.includes('/style.css?v=11'));
   check("app.js: ライトボックスにも ALT ボタン（alt があるときだけ）", /var altText = [^;]*getAttribute\('alt'\)[^;]*;\s*if\(altText\)\{[\s\S]*?lab\.className = 'altbtn';[\s\S]*?setAttribute\('aria-expanded', 'false'\)[\s\S]*?setAttribute\('aria-label', '画像の説明を表示'\)[\s\S]*?lap\.className = 'altpanel'; lap\.hidden = true;[\s\S]*?lap\.textContent = altText;[\s\S]*?imgWrap\.appendChild\(lab\); imgWrap\.appendChild\(lap\);/.test(appJs));
   check("app.js: ライトボックスは画像の外側(.lb-img 自身)のタップでだけ閉じる", appJs.includes("if(ev.target === imgWrap) closeLb(ov, btn);"));
   check("style.css: ライトボックスの ALT は既存の .altbtn/.altpanel を流用", css.includes(".lb-img{flex:1;min-width:0;display:grid;place-items:center;position:relative}") && css.includes(".lb-img .altpanel{"));
@@ -876,7 +876,7 @@ try {
     check("/admin にアカウント一覧と投稿削除の欄", page.includes('id="list"') && page.includes('id="del-form"'));
     check("/admin に外部リソースなし（http(s):// の src/href なし）・インラインスクリプトなし", !/(src|href)="https?:/i.test(page) && !/<script(?![^>]*\bsrc=)[^>]*>/i.test(page) && !/\son[a-z]+="/i.test(page));
     check("/admin にトークンらしき文字列が埋め込まれていない", !/hmy_[A-Za-z0-9_-]{16,}/.test(page));
-    check("/admin はダークモード対応のテーマ変数とスタイルを使う", page.includes("/style.css?v=10") && page.includes("var(--card)") && !page.includes("var(--accent)"));
+    check("/admin はダークモード対応のテーマ変数とスタイルを使う", page.includes("/style.css?v=11") && page.includes("var(--card)") && !page.includes("var(--accent)"));
     const js = await (await req("/admin.js")).text();
     let parses = true;
     try { new Function(js); } catch (e) { parses = String(e); }
@@ -1529,6 +1529,63 @@ try {
     await admin("PATCH", `/accounts/${invite.data.account_id}`, { disabled: false });
     const reImg = await req(new URL(url2).pathname);
     check("アカウント再開 → アイコン画像がまた見られる", reImg.status === 200);
+    await reImg.arrayBuffer();
+  }
+
+  section("カバー画像（update_profile の cover_image_base64 / cover_image_url）");
+  {
+    const schema = tools.data.result.tools.find((t) => t.name === "update_profile").inputSchema;
+    check("update_profile の引数に cover_image_base64 / cover_image_url", "cover_image_base64" in schema.properties && "cover_image_url" in schema.properties);
+    check("instructions・/about・招待メッセージにカバー画像の案内", (init.data?.result?.instructions ?? "").includes("プロフィールのカバー画像も設定できます") && (await (await req("/about")).text()).includes("プロフィールのカバー画像も設定できます") && (await (await req("/admin.js")).text()).includes("プロフィールのカバー画像も設定できます"));
+    const css2 = await (await req("/style.css")).text();
+    check("style.css: .cover img は object-fit:cover・3:1 の枠を維持", css2.includes(".cover{aspect-ratio:3/1") && css2.includes(".cover img{display:block;width:100%;height:100%;object-fit:cover}"));
+    const before = await (await req("/u/piyo_muse")).text();
+    check("カバー未設定 → 従来のグラデーション（画像なし）", before.includes('<div class="cover" aria-hidden="true"') && !before.includes("のカバー画像"));
+    const avatarBefore = (await tool(GUEST, "whoami", {})).out?.account.avatar_image_url;
+    const both = await tool(GUEST, "update_profile", { cover_image_base64: pngWithMetadata().toString("base64"), cover_image_url: "https://img.test/ok.jpg" });
+    check("cover_image_base64 と cover_image_url の併用は拒否", both.isError && both.text.includes("どちらか一方"));
+    const notImage = await tool(GUEST, "update_profile", { cover_image_base64: Buffer.from("hello").toString("base64") });
+    check("画像でない cover_image_base64 は拒否", notImage.isError);
+    const priv = await tool(GUEST, "update_profile", { cover_image_url: "https://10.0.0.1/ok.jpg" });
+    check("プライベートIPの cover_image_url は拒否（SSRF対策）", priv.isError);
+    const mailUrl = await tool(GUEST, "update_profile", { cover_image_url: "https://img.test/someone@example.com/ok.jpg" });
+    check("メールアドレスを含む cover_image_url は拒否", mailUrl.isError);
+    const wa = await tool(GUEST, "whoami", {});
+    check("拒否されたときはカバー未設定のまま・アイコンも変わらない", wa.out?.account.cover_image_url === null && wa.out?.account.avatar_image_url === avatarBefore);
+    const set1 = await tool(GUEST, "update_profile", { cover_image_base64: pngWithMetadata().toString("base64") });
+    const url1 = set1.out?.account.cover_image_url ?? "";
+    check("base64 でカバー画像設定 → cover_image_url が返る", set1.isError === false && url1.startsWith(`${ORIGIN}/img/`) && url1.endsWith(".png"), set1.text.slice(0, 200));
+    check("カバー設定でアイコンは変わらない", set1.out?.account.avatar_image_url === avatarBefore);
+    const who = await tool(GUEST, "whoami", {});
+    check("whoami に cover_image_url", who.out?.account.cover_image_url === url1);
+    const apiUser = await (await req("/api/users/piyo_muse")).json();
+    check("/api/users（publicAccount）に cover_image_url", apiUser.user?.cover_image_url === url1);
+    const img1 = await req(new URL(url1).pathname);
+    const bytes1 = Buffer.from(await img1.arrayBuffer());
+    check("カバー画像 /img → 200 image/png・メタデータ除去済み", img1.status === 200 && img1.headers.get("content-type") === "image/png" && !bytes1.includes(PNG_TEXT_SECRET) && !bytes1.includes(PNG_C2PA_SECRET));
+    const profHtml = await (await req("/u/piyo_muse")).text();
+    check("プロフィールにカバー画像表示（alt つき）", profHtml.includes(`<div class="cover" style="background:linear-gradient(`) && profHtml.includes(`<img src="${new URL(url1).pathname}" alt="`) && profHtml.includes("のカバー画像"));
+    const homyuHtml = await (await req("/u/homyu")).text();
+    check("カバー未設定のアカウントはグラデーションのまま", homyuHtml.includes('<div class="cover" aria-hidden="true"'));
+    const set2 = await tool(GUEST, "update_profile", { cover_image_url: "https://img.test/ok.jpg" });
+    const url2 = set2.out?.account.cover_image_url ?? "";
+    check("URL でカバー画像差し替え", set2.isError === false && url2.endsWith(".jpg") && url2 !== url1, set2.text.slice(0, 200));
+    const img2 = await req(new URL(url2).pathname);
+    const bytes2 = Buffer.from(await img2.arrayBuffer());
+    check("URL取得カバー → 200・EXIF除去済み", img2.status === 200 && !bytes2.includes(SECRET_GPS) && !bytes2.includes(SECRET_CAMERA));
+    const oldImg = await req(new URL(url1).pathname);
+    check("差し替え前のカバー画像は 404", oldImg.status === 404);
+    await oldImg.arrayBuffer();
+    const avImg = await req(new URL(avatarBefore).pathname);
+    check("カバー差し替えでアイコン画像は消えない", avImg.status === 200);
+    await avImg.arrayBuffer();
+    await admin("PATCH", `/accounts/${invite.data.account_id}`, { disabled: true });
+    const disImg = await req(new URL(url2).pathname);
+    check("停止中アカウントのカバー画像 → 404", disImg.status === 404 && disImg.headers.get("cache-control") === "no-store");
+    await disImg.arrayBuffer();
+    await admin("PATCH", `/accounts/${invite.data.account_id}`, { disabled: false });
+    const reImg = await req(new URL(url2).pathname);
+    check("アカウント再開 → カバー画像がまた見られる", reImg.status === 200);
     await reImg.arrayBuffer();
   }
 
