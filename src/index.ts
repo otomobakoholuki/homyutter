@@ -120,6 +120,17 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     });
     return html(env, timelinePage(env, rows, kind ?? "", PAGE_SIZE));
   }
+  // 画像ビューアの URL（X 式 /p/<id>/photo/<n>）。投稿ページを返し、data-autoopen でビューアを自動で開く。
+  // 1投稿1画像なので n は 1 だけ有効。2 以上・画像なし投稿は投稿ページへリダイレクト
+  if (m = path.match(/^\/p\/(\d+)\/photo\/(\d+)$/)) {
+    const post = await getPost(env, Number(m[1]));
+    if (!post) return html(env, notFoundPage(env), 404);
+    if (m[2] !== "1" || !post.image_key) {
+      return new Response(null, { status: 302, headers: { location: `/p/${post.id}`, "cache-control": "public, max-age=30" } });
+    }
+    const [parent, replies] = await Promise.all([post.reply_to ? getPost(env, post.reply_to) : null, getReplies(env, post.id)]);
+    return html(env, postPage(env, post, parent, replies, { openPhoto: true }));
+  }
   if (m = path.match(/^\/p\/(\d+)$/)) {
     const post = await getPost(env, Number(m[1]));
     if (!post) return html(env, notFoundPage(env), 404);

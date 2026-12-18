@@ -207,10 +207,34 @@ button.navlink{border:0;background:none;font:inherit;cursor:pointer;text-align:l
 @media (min-width:821px){.lb-next{right:392px}}
 .lb-panel-toggle{position:fixed;top:12px;right:12px;z-index:60;width:40px;height:40px;border-radius:50%;border:0;background:rgba(0,0,0,.6);color:#fff;cursor:pointer;display:grid;place-items:center;padding:0}
 .lb-panel-toggle svg{width:20px;height:20px}
+@media (min-width:821px){.lb-panel-toggle{right:392px}}
 .lb.nopanel .lb-panel{display:none}
-.lb.nopanel .lb-next{right:12px}
-@media (max-width:820px){.lb-panel-toggle{display:none}.lb-nav{top:38%}}
-.lb{position:fixed;inset:0;z-index:50;background:#000;display:flex}
+.lb.nopanel .lb-next,.lb.nopanel .lb-panel-toggle{right:12px}
+.lb{position:fixed;inset:0;z-index:50;background:#000;display:flex;animation:lb-in .2s ease-out}
+@keyframes lb-in{from{opacity:0}to{opacity:1}}
+@keyframes lb-img-in{from{opacity:0;transform:scale(.98)}to{opacity:1;transform:none}}
+.lb-img img{animation:lb-img-in .25s ease-out}
+@media (prefers-reduced-motion:reduce){.lb,.lb-img img{animation:none}}
+.lb-back,.lb-more,.lb-mbar{display:none}
+.lb-back,.lb-more{position:fixed;top:calc(10px + env(safe-area-inset-top));z-index:60;width:36px;height:36px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;place-items:center;padding:0;cursor:pointer}
+.lb-back{left:10px}.lb-more{right:10px}
+.lb-back svg,.lb-more svg{width:20px;height:20px}
+.lb-menu{position:fixed;top:calc(52px + env(safe-area-inset-top));right:10px;z-index:61;min-width:180px;background:var(--card);color:var(--fg);border-radius:12px;box-shadow:0 2px 16px rgba(255,255,255,.12),0 2px 10px rgba(0,0,0,.4);overflow:hidden}
+.lb-menu[hidden]{display:none}
+.lb-menu a,.lb-menu button{display:block;width:100%;padding:12px 16px;border:0;background:none;color:var(--fg);font:inherit;font-size:15px;font-weight:700;text-align:left;cursor:pointer}
+.lb-menu a:hover,.lb-menu button:hover{background:var(--hover);text-decoration:none}
+.lb-toast{position:fixed;left:50%;bottom:calc(140px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:62;padding:8px 16px;border-radius:999px;background:var(--sky);color:#fff;font-size:14px;font-weight:700;max-width:calc(100vw - 32px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lb-toast[hidden]{display:none}
+.lb-mbar{flex:none;background:#000;padding:8px 12px calc(10px + env(safe-area-inset-bottom))}
+.lb-pills{display:flex;align-items:center;gap:8px}
+.lb-pills .act{gap:2px;min-height:36px;padding:0 12px 0 4px;border-radius:999px;background:rgba(255,255,255,.14);color:#fff}
+.lb-pills .act .ic{flex-basis:28px;width:28px;height:28px}
+.lb-pills .act svg{width:18px;height:18px}
+.lb-pills .act .n{color:#fff}
+.lb-share{margin-left:auto;flex:0 0 36px;width:36px;height:36px;border-radius:50%;border:0;background:rgba(255,255,255,.14);color:#fff;display:grid;place-items:center;padding:0;cursor:pointer}
+.lb-share svg{width:18px;height:18px}
+.lb-replypill{display:block;margin-top:10px;padding:9px 16px;border-radius:999px;background:rgba(255,255,255,.14);color:#8b98a5;font-size:15px}
+.lb-replypill:hover{text-decoration:none;background:rgba(255,255,255,.2)}
 .lb-x{position:fixed;top:12px;left:12px;z-index:60;width:40px;height:40px;border-radius:50%;border:0;background:rgba(0,0,0,.6);color:#fff;display:grid;place-items:center;cursor:pointer;padding:0}
 .lb-x svg{width:20px;height:20px}
 .lb-img{flex:1;min-width:0;display:grid;place-items:center;position:relative}
@@ -224,10 +248,14 @@ button.navlink{border:0;background:none;font:inherit;cursor:pointer;text-align:l
 .lb-panel .acts{margin-top:12px}
 .lb-panel figure{display:none}
 @media (max-width:820px){
-.lb{flex-direction:column;overflow-y:auto}
-.lb-img{display:block;flex:none}
-.lb-img img{width:100%;height:auto;max-height:none}
-.lb-panel{flex:none;width:100%}
+.lb{flex-direction:column}
+.lb-x,.lb-panel-toggle,.lb-panel,.lb-acts{display:none}
+.lb-back,.lb-more{display:grid}
+.lb-mbar{display:block}
+.lb-img{min-height:0}
+.lb-img img{position:absolute;inset:0;width:100%;height:100%;max-width:none;max-height:none;object-fit:contain}
+.lb-nav{width:36px;height:36px;background:rgba(0,0,0,.55)}
+.lb-prev{left:8px}.lb-next{right:8px}
 }
 `;
 export const LOGO_PNG = Uint8Array.from(atob(LOGO_PNG_B64), (c) => c.charCodeAt(0));
@@ -245,7 +273,12 @@ export const THEME_JS = `
 export const LIGHTBOX_JS = `
 (function(){
   var CLOSE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-  var PANEL_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M15 5v14"/></svg>';
+  // 右パネル開閉（X 式 >> / <<）。パネル表示中は >>（閉じる）、非表示中は <<（開く）
+  var PANEL_HIDE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l6 6-6 6"/><path d="M13 6l6 6-6 6"/></svg>';
+  var PANEL_SHOW_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6l-6 6 6 6"/><path d="M11 6l-6 6 6 6"/></svg>';
+  var BACK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H4"/><path d="M10 6l-6 6 6 6"/></svg>';
+  var MORE_SVG = '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
+  var SHARE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v13"/><path d="M7 8l5-5 5 5"/><path d="M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg>';
 
   // ---- テーマ切替（システム → ライト → ダーク） ----
   var THEME_KEY = 'homyutter_theme';
@@ -350,28 +383,114 @@ export const LIGHTBOX_JS = `
     pillEl.addEventListener('click', function(){ window.scrollTo(0, 0); location.reload(); });
   }
 
-  // ---- ライトボックス ----
-  function closeLb(ov, origin){
-    if(!ov) return;
-    ov.remove();
-    document.body.style.overflow = '';
-    document.removeEventListener('keydown', ov._keys, true);
-    if(origin && origin.focus) origin.focus();
+  // ---- ライトボックス（X 式画像ビューア） ----
+  // URL は /p/<id>/photo/1 を pushState で積み、閉じるときは history.back() で元の URL・スクロール位置へ戻す。
+  // 閉じるのは ×（モバイルは ←）/ Esc / モバイルの下スワイプだけ。黒背景・画像そのもののクリックでは何も起きない
+  var lb = null;
+  var mqMobile = window.matchMedia ? window.matchMedia('(max-width: 820px)') : null;
+  function isMobile(){ return !!(mqMobile && mqMobile.matches); }
+  function postIdOf(b){
+    var v = b ? (b.getAttribute('data-post') || '') : '';
+    return /^[0-9]+$/.test(v) ? v : '';
   }
-  function openLb(btn){
+  function photoUrl(id){ return '/p/' + id + '/photo/1'; }
+  function findBtn(id){
+    var all = document.querySelectorAll('.phbtn');
+    for (var i = 0; i < all.length; i++) if (postIdOf(all[i]) === id) return all[i];
+    return null;
+  }
+  function teardown(){
+    if(!lb) return;
+    var s = lb; lb = null;
+    s.ov.remove();
+    document.body.style.overflow = '';
+    document.removeEventListener('keydown', s.keys, true);
+    if (s.toastTimer) clearTimeout(s.toastTimer);
+    window.scrollTo(0, s.scrollY);
+    if(s.origin && s.origin.focus){ try { s.origin.focus({ preventScroll: true }); } catch (e) {} }
+  }
+  function closeLb(){
+    if(!lb || lb.closing) return;
+    var st = window.history ? history.state : null;
+    if (lb.pushed && st && st.hmyLb) {
+      // 積んだ履歴を戻す（popstate で teardown）。popstate が来ない環境向けの保険つき
+      lb.closing = true;
+      history.back();
+      setTimeout(function(){ if (lb && lb.closing) teardown(); }, 600);
+      return;
+    }
+    var base = lb.base;
+    teardown();
+    if (base && location.pathname.indexOf('/photo/') >= 0) { try { history.replaceState(null, '', base); } catch (e) {} }
+  }
+  window.addEventListener('popstate', function(ev){
+    var st = ev.state;
+    if (lb) { if (!(st && st.hmyLb)) teardown(); return; }
+    if (st && st.hmyLb && st.post) { var b = findBtn(String(st.post)); if (b) openLb(b, 'pop'); }
+  });
+  function flash(msg){
+    if (!lb) return;
+    var t = lb.toast;
+    t.textContent = msg; t.hidden = false;
+    if (lb.toastTimer) clearTimeout(lb.toastTimer);
+    lb.toastTimer = setTimeout(function(){ t.hidden = true; }, 2200);
+  }
+  function sharePost(id){
+    if (!id) return;
+    var url = location.origin + '/p/' + id;
+    if (navigator.share) { var pr = navigator.share({ url: url }); if (pr && pr.catch) pr.catch(function(){}); return; }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(function(){ flash('URLをコピーしました'); }, function(){ flash(url); });
+    } else flash(url);
+  }
+  function mkBtn(cls, label, svg){
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = cls; b.setAttribute('aria-label', label);
+    if (svg) b.innerHTML = svg;
+    return b;
+  }
+  function openLb(btn, mode){
+    if (lb) teardown();
     var btns = Array.prototype.slice.call(document.querySelectorAll('.phbtn'));
     var idx = btns.indexOf(btn);
+    var curId = postIdOf(btn);
+    var s = { ov: null, keys: null, toast: null, toastTimer: 0, origin: btn, closing: false, pushed: false,
+      scrollY: window.scrollY || window.pageYOffset || 0, base: location.pathname + location.search + location.hash };
+    if (curId && window.history && history.pushState) {
+      try {
+        if (mode === 'auto') {
+          // 直接アクセス（/p/<id>/photo/1）: 下に投稿ページの履歴を敷いてからビューアの URL を積む
+          s.base = '/p/' + curId;
+          history.replaceState(null, '', s.base);
+          history.pushState({ hmyLb: 1, post: curId }, '', photoUrl(curId));
+        } else if (mode !== 'pop') {
+          history.pushState({ hmyLb: 1, post: curId }, '', photoUrl(curId));
+        }
+        s.pushed = true;
+      } catch (e) {}
+    }
     var ov = document.createElement('div');
     ov.className = 'lb';
     ov.setAttribute('role', 'dialog');
     ov.setAttribute('aria-modal', 'true');
     ov.setAttribute('aria-label', '写真');
-    var x = document.createElement('button');
-    x.type = 'button'; x.className = 'lb-x'; x.setAttribute('aria-label', '閉じる');
-    x.innerHTML = CLOSE_SVG;
-    var toggle = document.createElement('button');
-    toggle.type = 'button'; toggle.className = 'lb-panel-toggle'; toggle.setAttribute('aria-label', '詳細パネルの表示切り替え');
-    toggle.innerHTML = PANEL_SVG;
+    s.ov = ov;
+    var x = mkBtn('lb-x', '閉じる', CLOSE_SVG);
+    var back = mkBtn('lb-back', '戻る', BACK_SVG);
+    var more = mkBtn('lb-more', 'その他', MORE_SVG);
+    more.setAttribute('aria-haspopup', 'menu'); more.setAttribute('aria-expanded', 'false');
+    var menu = document.createElement('div');
+    menu.className = 'lb-menu'; menu.setAttribute('role', 'menu'); menu.hidden = true;
+    var mPost = document.createElement('a');
+    mPost.setAttribute('role', 'menuitem'); mPost.textContent = 'ポストを表示';
+    var mShare = document.createElement('button');
+    mShare.type = 'button'; mShare.setAttribute('role', 'menuitem'); mShare.textContent = '共有';
+    menu.appendChild(mPost); menu.appendChild(mShare);
+    var toast = document.createElement('div');
+    toast.className = 'lb-toast'; toast.setAttribute('role', 'status'); toast.hidden = true;
+    s.toast = toast;
+    var toggle = mkBtn('lb-panel-toggle', '詳細パネルを閉じる', PANEL_HIDE_SVG);
+    toggle.setAttribute('aria-expanded', 'true');
     var prev = document.createElement('button');
     prev.type = 'button'; prev.className = 'lb-nav lb-prev'; prev.setAttribute('aria-label', '前の写真'); prev.textContent = '\\u2039';
     var next = document.createElement('button');
@@ -380,16 +499,33 @@ export const LIGHTBOX_JS = `
     imgWrap.className = 'lb-img';
     var panel = document.createElement('div');
     panel.className = 'lb-panel';
-    ov.appendChild(x); ov.appendChild(toggle); ov.appendChild(prev); ov.appendChild(next);
-    ov.appendChild(imgWrap); ov.appendChild(panel);
+    // モバイル下部: ピル型アクション（返信・いいね）＋共有の円ボタン、その下に「返信をポスト」（投稿ページへのリンク）
+    var mbar = document.createElement('div');
+    mbar.className = 'lb-mbar';
+    var pills = document.createElement('div');
+    pills.className = 'lb-pills';
+    var share = mkBtn('lb-share', '共有', SHARE_SVG);
+    var replyPill = document.createElement('a');
+    replyPill.className = 'lb-replypill'; replyPill.textContent = '返信をポスト';
+    mbar.appendChild(pills); mbar.appendChild(replyPill);
+    ov.appendChild(x); ov.appendChild(back); ov.appendChild(more); ov.appendChild(menu);
+    ov.appendChild(toggle); ov.appendChild(prev); ov.appendChild(next);
+    ov.appendChild(imgWrap); ov.appendChild(panel); ov.appendChild(mbar); ov.appendChild(toast);
     document.body.appendChild(ov);
     document.body.style.overflow = 'hidden';
+    lb = s;
 
     function render(cur){
       var art = cur.closest('article.post');
       var main = art ? art.querySelector('.main') : null;
+      curId = postIdOf(cur);
+      var postHref = curId ? '/p/' + curId : (location.pathname + location.search);
+      mPost.setAttribute('href', postHref);
+      replyPill.setAttribute('href', postHref);
+      menu.hidden = true; more.setAttribute('aria-expanded', 'false');
       imgWrap.innerHTML = '';
       panel.innerHTML = '';
+      pills.innerHTML = '';
       var img = document.createElement('img');
       var srcImg = cur.querySelector('img');
       img.src = cur.getAttribute('data-full') || (srcImg ? srcImg.src : '');
@@ -410,11 +546,19 @@ export const LIGHTBOX_JS = `
       if (main) {
         var acts = main.querySelector('.acts');
         if (acts) {
+          // PC 下部バーは返信・いいねだけ（お店/場所の情報リンク .info は出さない）
           var bar = document.createElement('div');
           bar.className = 'lb-acts';
-          bar.appendChild(acts.cloneNode(true));
+          var actsClone = acts.cloneNode(true);
+          var infoEl = actsClone.querySelector('.info');
+          if (infoEl) infoEl.remove();
+          bar.appendChild(actsClone);
           imgWrap.appendChild(bar);
+          var rp = acts.querySelector('.act.reply'), lk = acts.querySelector('.act.like');
+          if (rp) pills.appendChild(rp.cloneNode(true));
+          if (lk) pills.appendChild(lk.cloneNode(true));
         }
+        pills.appendChild(share);
         var clone = main.cloneNode(true);
         var fig = clone.querySelector('figure');
         if(fig) fig.remove();
@@ -427,30 +571,60 @@ export const LIGHTBOX_JS = `
       next.hidden = idx >= btns.length - 1;
     }
     render(btn);
+    // 前/次（ページ内の写真を移動。端では止まる・ループなし）。URL は replaceState で追随
     function nav(d){
       var n = idx + d;
       if (n < 0 || n >= btns.length) return;
       idx = n; render(btns[idx]);
+      if (s.pushed && curId) { try { history.replaceState({ hmyLb: 1, post: curId }, '', photoUrl(curId)); } catch (e) {} }
     }
+    function closeMenu(){ menu.hidden = true; more.setAttribute('aria-expanded', 'false'); }
     var keys = function(ev){
-      if(ev.key === 'Escape') closeLb(ov, btn);
+      if(ev.key === 'Escape') { if (!menu.hidden) closeMenu(); else closeLb(); }
       else if(ev.key === 'ArrowLeft') nav(-1);
       else if(ev.key === 'ArrowRight') nav(1);
     };
-    ov._keys = keys;
+    s.keys = keys;
     document.addEventListener('keydown', keys, true);
-    x.addEventListener('click', function(){ closeLb(ov, btn); });
-    toggle.addEventListener('click', function(){ ov.classList.toggle('nopanel'); });
+    x.addEventListener('click', function(){ closeLb(); });
+    back.addEventListener('click', function(){ closeLb(); });
+    more.addEventListener('click', function(){
+      var open = menu.hidden;
+      menu.hidden = !open;
+      more.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+    mShare.addEventListener('click', function(){ closeMenu(); sharePost(curId); });
+    share.addEventListener('click', function(){ sharePost(curId); });
+    // メニューの外を押したらメニューだけ閉じる（ビューアは閉じない）
+    ov.addEventListener('click', function(ev){
+      if (menu.hidden) return;
+      var t = ev.target;
+      if (t && t.closest && (t.closest('.lb-menu') || t.closest('.lb-more'))) return;
+      closeMenu();
+    });
+    toggle.addEventListener('click', function(){
+      var hidden = ov.classList.toggle('nopanel');
+      toggle.innerHTML = hidden ? PANEL_SHOW_SVG : PANEL_HIDE_SVG;
+      toggle.setAttribute('aria-label', hidden ? '詳細パネルを開く' : '詳細パネルを閉じる');
+      toggle.setAttribute('aria-expanded', hidden ? 'false' : 'true');
+    });
     prev.addEventListener('click', function(){ nav(-1); });
     next.addEventListener('click', function(){ nav(1); });
-    imgWrap.addEventListener('click', function(ev){ if(ev.target === imgWrap) closeLb(ov, btn); });
-    var startY = 0, startTop = 0;
-    ov.addEventListener('touchstart', function(ev){ startY = ev.touches[0].clientY; startTop = ov.scrollTop; }, {passive:true});
-    ov.addEventListener('touchend', function(ev){
-      var dy = ev.changedTouches[0].clientY - startY;
-      if(dy > 90 && startTop <= 0) closeLb(ov, btn);
+    // タッチ: 横スワイプで前/次、下スワイプで閉じる（マウスドラッグでは切り替えない）
+    var sx = 0, sy = 0, tracking = false;
+    ov.addEventListener('touchstart', function(ev){
+      var t = ev.target;
+      tracking = ev.touches.length === 1 && !(t && t.closest && t.closest('.lb-panel,.lb-menu,.altpanel'));
+      if (tracking) { sx = ev.touches[0].clientX; sy = ev.touches[0].clientY; }
     }, {passive:true});
-    x.focus();
+    ov.addEventListener('touchend', function(ev){
+      if (!tracking) return;
+      tracking = false;
+      var dx = ev.changedTouches[0].clientX - sx, dy = ev.changedTouches[0].clientY - sy;
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) nav(dx < 0 ? 1 : -1);
+      else if (dy > 90 && dy > Math.abs(dx)) closeLb();
+    }, {passive:true});
+    (isMobile() ? back : x).focus();
   }
   document.addEventListener('click', function(ev){
     var t = ev.target;
@@ -465,8 +639,11 @@ export const LIGHTBOX_JS = `
       return;
     }
     var btn = t && t.closest ? t.closest('.phbtn') : null;
-    if(btn) openLb(btn);
+    if(btn) openLb(btn, 'click');
   });
+  // /p/<id>/photo/1 への直接アクセス: サーバーが付けた data-autoopen の写真でビューアを開く
+  var autoBtn = document.querySelector('.phbtn[data-autoopen]');
+  if (autoBtn) openLb(autoBtn, 'auto');
 })();
 `;
 /** 「自分のプロフィール」を保存する localStorage のキー（ブラウザごと。サーバーには送らない） */
@@ -624,7 +801,7 @@ function countHtml(n: number): string {
   const t = formatCount(n);
   return t ? `<span class="n">${t}</span>` : "";
 }
-function postCard(p: PostRow, opts: { focus?: boolean; now?: number } = {}): string {
+function postCard(p: PostRow, opts: { focus?: boolean; now?: number; autoOpen?: boolean } = {}): string {
   const now = opts.now ?? Date.now();
   const meta = placeMeta(p);
   const dish = p.place_name ? escapeHtml(p.place_name) : "";
@@ -644,7 +821,7 @@ ${avatar(p)}
   <div class="body">${linkify(p.body)}</div>
   ${p.kind === "murmur" ? `<span class="pill murmur">つぶやき</span>` : ""}
   ${dish ? `<div class="dish">${dish}</div>` : ""}
-  ${p.image_key ? `<figure class="phwrap"><button type="button" class="phbtn" data-full="/img/${escapeHtml(p.image_key)}" aria-label="写真を大きく表示"><img src="/img/${escapeHtml(p.image_key)}" alt="${escapeHtml(p.image_alt ?? "")}" loading="lazy" decoding="async"></button>${p.image_alt ? `<button type="button" class="altbtn" aria-expanded="false" aria-label="画像の説明を表示">ALT</button><div class="altpanel" hidden>${escapeHtml(p.image_alt)}</div>` : ""}</figure>` : ""}
+  ${p.image_key ? `<figure class="phwrap"><button type="button" class="phbtn" data-full="/img/${escapeHtml(p.image_key)}" data-post="${p.id}"${opts.autoOpen ? " data-autoopen" : ""} aria-label="写真を大きく表示"><img src="/img/${escapeHtml(p.image_key)}" alt="${escapeHtml(p.image_alt ?? "")}" loading="lazy" decoding="async"></button>${p.image_alt ? `<button type="button" class="altbtn" aria-expanded="false" aria-label="画像の説明を表示">ALT</button><div class="altpanel" hidden>${escapeHtml(p.image_alt)}</div>` : ""}</figure>` : ""}
   ${p.video_key ? `<figure class="phwrap videowrap${p.video_alt ? " has-alt" : ""}"><video class="postvideo" controls preload="metadata" playsinline muted loop src="/video/${escapeHtml(p.video_key)}" aria-label="${escapeHtml(p.video_alt ?? "動画")}"></video><span class="vtime" hidden></span>${p.video_alt ? `<button type="button" class="altbtn" aria-expanded="false" aria-label="動画の説明を表示">ALT</button><div class="altpanel" hidden>${escapeHtml(p.video_alt)}</div>` : ""}</figure>` : ""}
   ${tags ? `<div class="placeinfo">${tags}</div>` : ""}
   <div class="acts"><a class="act reply" href="/p/${p.id}" title="返信"><span class="ic">${ICON.reply}</span>${countHtml(p.reply_count)}</a><span class="act like" title="いいね"><span class="ic">${ICON.heart}</span>${countHtml(p.like_count)}</span>${infoLink}</div>
@@ -700,7 +877,7 @@ ${noindex ? '<meta name="robots" content="noindex,nofollow">' : ""}
 <script src="/theme.js"></script>
 <link rel="icon" href="/logo.png" type="image/png">
 <link rel="apple-touch-icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=11">
+<link rel="stylesheet" href="/style.css?v=12">
 <link rel="alternate" type="application/atom+xml" title="${site}" href="/feed.xml">
 </head>
 <body>
@@ -719,7 +896,7 @@ ${opts.body}
 </div>
 </div>
 ${nav.bar}
-<script src="/app.js?v=4" defer></script>
+<script src="/app.js?v=5" defer></script>
 ${opts.myProfileScript ? '<script src="/profile.js?v=1" defer></script>\n' : ""}
 </body>
 </html>`;
@@ -744,12 +921,12 @@ export function tagPage(env: Env, tag: string, posts: PostRow[], total: number, 
   const more = hasMore && posts.length ? `<a class="more" href="${escapeHtml(tagPath(tag))}?before=${posts[posts.length - 1].id}">もっと見る</a>` : "";
   return layout(env, { title: `#${tag}`, description: `#${tag} を含む投稿（${total}件）`, tab: null, nav: "home", header, body: list + more });
 }
-export function postPage(env: Env, post: PostRow, parent: PostRow | null, replies: PostRow[]): string {
+export function postPage(env: Env, post: PostRow, parent: PostRow | null, replies: PostRow[], opts: { openPhoto?: boolean } = {}): string {
   const now = Date.now();
   const header = `<div class="hd"><a class="backbtn" href="/" aria-label="戻る">${ICON.back}</a><h1>投稿</h1></div>`;
   const body = [
     parent ? postCard(parent, { now }) : "",
-    postCard(post, { focus: true, now }),
+    postCard(post, { focus: true, now, autoOpen: opts.openPhoto }),
     replies.length ? `<div class="section">返信 ${replies.length}件</div>` + replies.map((r) => postCard(r, { now })).join("\n") : ""
   ].join("\n");
   return layout(env, {

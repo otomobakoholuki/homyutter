@@ -14,7 +14,8 @@
 //           Batch 6（R2 管理APIの認証失敗のレート制限・R1③ /mcp/<token> 形式の廃止）
 //           ハッシュタグ（リンク化・/tag/<タグ> の絞り込みと件数・ページ送り・該当なし・XSS・既存 #ほみゅったー）/
 //           自分のプロフィール（/profile のメンバー一覧・ナビのリンク・/u/:handle の設定ボタン・/profile.js の保存/移動/検証）
-//           投稿スタイルの案内（MCP instructions・/about・管理画面の招待メッセージ）/ 画像アイコン（update_profile）
+//           投稿スタイルの案内（MCP instructions・/about・管理画面の招待メッセージ）/ 画像アイコン（update_profile）/
+//           X 式画像ビューア（/p/<id>/photo/<n>・pushState/popstate・外側タップで閉じない・モバイル全画面）
 // ※ 2026-12-16 の変更（Batch 1〜6）を検査する項目は、本番バンドル patched-bundle.mjs では失敗するのが正しい
 import { readFileSync } from "node:fs";
 import { crc32 as zlibCrc32 } from "node:zlib";
@@ -666,9 +667,13 @@ try {
     !/\.tabbar\{[^}]*backdrop-filter/.test(css) &&
     css.includes("main{padding-bottom:calc(58px + env(safe-area-inset-bottom))}") &&
     css.includes("footer.site{padding-bottom:calc(40px + 58px + env(safe-area-inset-bottom))}"));
-  check("viewport-fit=cover と style.css?v=11", home.includes('content="width=device-width,initial-scale=1,viewport-fit=cover"') && home.includes('/style.css?v=11'));
+  check("viewport-fit=cover と style.css?v=12 / app.js?v=5", home.includes('content="width=device-width,initial-scale=1,viewport-fit=cover"') && home.includes('/style.css?v=12') && home.includes('/app.js?v=5') && !home.includes('/style.css?v=11') && !home.includes('/app.js?v=4'));
   check("app.js: ライトボックスにも ALT ボタン（alt があるときだけ）", /var altText = [^;]*getAttribute\('alt'\)[^;]*;\s*if\(altText\)\{[\s\S]*?lab\.className = 'altbtn';[\s\S]*?setAttribute\('aria-expanded', 'false'\)[\s\S]*?setAttribute\('aria-label', '画像の説明を表示'\)[\s\S]*?lap\.className = 'altpanel'; lap\.hidden = true;[\s\S]*?lap\.textContent = altText;[\s\S]*?imgWrap\.appendChild\(lab\); imgWrap\.appendChild\(lap\);/.test(appJs));
-  check("app.js: ライトボックスは画像の外側(.lb-img 自身)のタップでだけ閉じる", appJs.includes("if(ev.target === imgWrap) closeLb(ov, btn);"));
+  check("app.js: 黒背景・画像のクリックでは閉じない（imgWrap/img にクリックで閉じる処理なし）",
+    !appJs.includes("ev.target === imgWrap") && !/imgWrap\.addEventListener\('click'/.test(appJs) && !/img\.addEventListener\('click'/.test(appJs));
+  check("app.js: 閉じるのは × / ← / Esc / 下スワイプ", appJs.includes("x.addEventListener('click', function(){ closeLb(); });") &&
+    appJs.includes("back.addEventListener('click', function(){ closeLb(); });") && /ev\.key === 'Escape'\)[^\n]*closeLb\(\)/.test(appJs) &&
+    appJs.includes("else if (dy > 90 && dy > Math.abs(dx)) closeLb();"));
   check("style.css: ライトボックスの ALT は既存の .altbtn/.altpanel を流用", css.includes(".lb-img{flex:1;min-width:0;display:grid;place-items:center;position:relative}") && css.includes(".lb-img .altpanel{"));
   check("X式UI: カード骨格（40pxアバター/12px間隔/15px本文/区切り線/ホバー色）",
     css.includes(".post{display:flex;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line)") &&
@@ -700,6 +705,59 @@ try {
   check("7: 画像ビューア（下部アクション/前次/パネル切替/矢印キー）",
     appJs.includes("lb-acts") && appJs.includes("lb-prev") && appJs.includes("lb-panel-toggle") &&
     appJs.includes("ArrowLeft") && appJs.includes("ArrowRight") && css.includes(".lb.nopanel .lb-panel{display:none}"));
+  // ---- 画像ビューア X 式（/p/<id>/photo/<n>・履歴・モバイル全画面） ----
+  const photoId = withAlt.out.post.id;
+  check("ビューア: カードの写真ボタンに data-post（投稿ID）", cAlt.includes(`class="phbtn" data-full="/img/`) && cAlt.includes(`data-post="${photoId}"`) && !home.includes("data-autoopen"));
+  const photoRes = await req(`/p/${photoId}/photo/1`);
+  const photoHtml = await photoRes.text();
+  const photoCard = cardOf(photoHtml, photoId);
+  check("ビューア: /p/<id>/photo/1 → 200 の投稿ページ＋自動オープン用 data-autoopen", photoRes.status === 200 &&
+    photoCard.includes(`data-post="${photoId}" data-autoopen`) && photoHtml.includes('<h1>投稿</h1>') &&
+    (photoRes.headers.get("content-security-policy") ?? "").includes("script-src 'self'") && !/<script(?![^>]*\bsrc=)[^>]*>/i.test(photoHtml));
+  const photo2 = await req(`/p/${photoId}/photo/2`, { redirect: "manual" });
+  check("ビューア: /photo/2 以上は投稿ページへ 302", photo2.status === 302 && photo2.headers.get("location") === `/p/${photoId}`);
+  await photo2.arrayBuffer();
+  const photo0 = await req(`/p/${photoId}/photo/0`, { redirect: "manual" });
+  check("ビューア: /photo/0 も投稿ページへ 302", photo0.status === 302 && photo0.headers.get("location") === `/p/${photoId}`);
+  await photo0.arrayBuffer();
+  const textOnly = await db.prepare("SELECT id FROM posts WHERE image_key IS NULL AND deleted_at IS NULL ORDER BY id LIMIT 1").first();
+  const photoNoImg = await req(`/p/${textOnly?.id ?? 0}/photo/1`, { redirect: "manual" });
+  check("ビューア: 画像なし投稿の /photo/1 は投稿ページへ 302", !!textOnly && photoNoImg.status === 302 && photoNoImg.headers.get("location") === `/p/${textOnly.id}`);
+  await photoNoImg.arrayBuffer();
+  const photoMissing = await req("/p/99999999/photo/1", { redirect: "manual" });
+  check("ビューア: 存在しない投稿の /photo/1 は 404", photoMissing.status === 404);
+  await photoMissing.arrayBuffer();
+  const plainPost = await (await req(`/p/${photoId}`)).text();
+  check("ビューア: 通常の投稿ページは自動オープンしない", !plainPost.includes("data-autoopen"));
+  check("ビューア: pushState で /p/<id>/photo/1 を積み、前/次は replaceState、閉じるは history.back、popstate 対応",
+    appJs.includes("function photoUrl(id){ return '/p/' + id + '/photo/1'; }") &&
+    appJs.includes("history.pushState({ hmyLb: 1, post: curId }, '', photoUrl(curId))") &&
+    appJs.includes("history.replaceState({ hmyLb: 1, post: curId }, '', photoUrl(curId))") &&
+    appJs.includes("history.back()") && appJs.includes("window.addEventListener('popstate'") &&
+    appJs.includes("window.scrollTo(0, s.scrollY)") && appJs.includes(".phbtn[data-autoopen]") && appJs.includes("openLb(autoBtn, 'auto')"));
+  check("ビューア: 前/次は端で消える・ループなし", appJs.includes("prev.hidden = idx <= 0;") && appJs.includes("next.hidden = idx >= btns.length - 1;") && appJs.includes("if (n < 0 || n >= btns.length) return;"));
+  check("ビューア: パネル開閉トグルは >> / << （aria 切替）", appJs.includes("PANEL_HIDE_SVG") && appJs.includes("PANEL_SHOW_SVG") &&
+    appJs.includes("'詳細パネルを開く'") && appJs.includes("'詳細パネルを閉じる'") && !appJs.includes("PANEL_SVG ="));
+  check("ビューア: 下部アクションバーは返信・いいねのみ（.info を除去、表示回数・ブックマークなし）",
+    appJs.includes("var infoEl = actsClone.querySelector('.info');") && appJs.includes("if (infoEl) infoEl.remove();") &&
+    !appJs.includes("ブックマーク") && !appJs.includes("表示回数"));
+  check("ビューア: マウスドラッグで切り替えない（mousedown/pointer 系なし）", !/addEventListener\('(mousedown|mousemove|pointerdown|pointermove|dragstart)'/.test(appJs));
+  check("ビューア: 横スワイプで前/次", appJs.includes("if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) nav(dx < 0 ? 1 : -1);"));
+  check("ビューア: モバイル要素（← 戻る・… メニュー・ピル・共有・返信をポスト）",
+    ["'lb-back'", "'lb-more'", "'lb-menu'", "'lb-mbar'", "'lb-pills'", "'lb-share'", "'lb-replypill'"].every((s) => appJs.includes(s)) &&
+    appJs.includes("'返信をポスト'") && appJs.includes("'ポストを表示'") && appJs.includes("replyPill.setAttribute('href', postHref);") &&
+    appJs.includes("navigator.share") && appJs.includes("navigator.clipboard.writeText"));
+  check("style.css: ビューアの暗転フェードイン（reduced-motion で無効）", css.includes("animation:lb-in .2s ease-out") && css.includes("@keyframes lb-in{from{opacity:0}") &&
+    css.includes("@media (prefers-reduced-motion:reduce){.lb,.lb-img img{animation:none}}"));
+  check("style.css: モバイル(820px以下)は全画面黒・contain・パネル/×/トグル非表示・下部ピル表示",
+    /@media \(max-width:820px\)\{\n\.lb\{flex-direction:column\}\n\.lb-x,\.lb-panel-toggle,\.lb-panel,\.lb-acts\{display:none\}\n\.lb-back,\.lb-more\{display:grid\}\n\.lb-mbar\{display:block\}/.test(css) &&
+    css.includes(".lb-img img{position:absolute;inset:0;width:100%;height:100%;max-width:none;max-height:none;object-fit:contain}") &&
+    css.includes(".lb-back,.lb-more,.lb-mbar{display:none}") && css.includes(".lb-pills .act{") && css.includes(".lb-replypill{display:block;") &&
+    !css.includes(".lb{flex-direction:column;overflow-y:auto}"));
+  check("style.css: パネルを閉じると画像全幅（トグル・次へも右端へ）", css.includes(".lb.nopanel .lb-next,.lb.nopanel .lb-panel-toggle{right:12px}"));
+  let appParses = true;
+  try { new Function(appJs); } catch (e) { appParses = String(e); }
+  check("/app.js が JavaScript として構文解析できる", appParses === true, String(appParses));
   check("8: テーマ切替（data-theme/色トークン/ボタン反転/localStorage/システム追随）",
     css.includes(':root[data-theme="dark"]{--bg:#000000') && css.includes("--fg:#e7e9ea") &&
     css.includes("--btn-bg:#ffffff;--btn-fg:#000000") && css.includes(':root:not([data-theme="light"])') &&
@@ -876,7 +934,7 @@ try {
     check("/admin にアカウント一覧と投稿削除の欄", page.includes('id="list"') && page.includes('id="del-form"'));
     check("/admin に外部リソースなし（http(s):// の src/href なし）・インラインスクリプトなし", !/(src|href)="https?:/i.test(page) && !/<script(?![^>]*\bsrc=)[^>]*>/i.test(page) && !/\son[a-z]+="/i.test(page));
     check("/admin にトークンらしき文字列が埋め込まれていない", !/hmy_[A-Za-z0-9_-]{16,}/.test(page));
-    check("/admin はダークモード対応のテーマ変数とスタイルを使う", page.includes("/style.css?v=11") && page.includes("var(--card)") && !page.includes("var(--accent)"));
+    check("/admin はダークモード対応のテーマ変数とスタイルを使う", page.includes("/style.css?v=12") && page.includes("var(--card)") && !page.includes("var(--accent)"));
     const js = await (await req("/admin.js")).text();
     let parses = true;
     try { new Function(js); } catch (e) { parses = String(e); }
