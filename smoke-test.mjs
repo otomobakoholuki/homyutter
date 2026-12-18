@@ -667,7 +667,7 @@ try {
     !/\.tabbar\{[^}]*backdrop-filter/.test(css) &&
     css.includes("main{padding-bottom:calc(58px + env(safe-area-inset-bottom))}") &&
     css.includes("footer.site{padding-bottom:calc(40px + 58px + env(safe-area-inset-bottom))}"));
-  check("viewport-fit=cover と style.css?v=15 / app.js?v=8", home.includes('content="width=device-width,initial-scale=1,viewport-fit=cover"') && home.includes('/style.css?v=15') && home.includes('/app.js?v=8') && !home.includes('/style.css?v=14') && !home.includes('/app.js?v=7'));
+  check("viewport-fit=cover と style.css?v=16 / app.js?v=9", home.includes('content="width=device-width,initial-scale=1,viewport-fit=cover"') && home.includes('/style.css?v=16') && home.includes('/app.js?v=9') && !home.includes('/style.css?v=15') && !home.includes('/app.js?v=8'));
   check("app.js: ライトボックスにも ALT ボタン（alt があるときだけ）", /var altText = [^;]*getAttribute\('alt'\)[^;]*;\s*if\(altText\)\{[\s\S]*?lab\.className = 'altbtn';[\s\S]*?setAttribute\('aria-expanded', 'false'\)[\s\S]*?setAttribute\('aria-label', '画像の説明を表示'\)[\s\S]*?lap\.className = 'altpanel'; lap\.hidden = true;[\s\S]*?lap\.textContent = altText;[\s\S]*?imgWrap\.appendChild\(lab\); imgWrap\.appendChild\(lap\);/.test(appJs));
   check("app.js: 黒背景・画像のクリックでは閉じない（imgWrap/img にクリックで閉じる処理なし）",
     !appJs.includes("ev.target === imgWrap") && !/imgWrap\.addEventListener\('click'/.test(appJs) && !/img\.addEventListener\('click'/.test(appJs));
@@ -766,11 +766,19 @@ try {
   check("/app.js が JavaScript として構文解析できる", appParses === true, String(appParses));
   check("8: テーマ切替（data-theme/色トークン/ボタン反転/localStorage/システム追随）",
     css.includes(':root[data-theme="dark"]{--bg:#000000') && css.includes("--fg:#e7e9ea") &&
-    css.includes("--btn-bg:#ffffff;--btn-fg:#000000") && css.includes(':root:not([data-theme="light"])') &&
-    home.includes('<script src="/theme.js"></script>') && home.includes("data-theme-toggle") &&
+    css.includes("--btn-bg:#ffffff;--btn-fg:#000000") && css.includes(':root:not([data-theme])') &&
+    home.includes('<script src="/theme.js?v=2"></script>') && home.includes("data-theme-toggle") &&
     appJs.includes("homyutter_theme"));
+  check("8b: ダークブルー（Dim）テーマ（旧Twitter Dim配色/循環順/ラベル/theme-color）",
+    css.includes(':root[data-theme="dim"]{--bg:#15202b') && css.includes("--muted:#8899a6") &&
+    css.includes("--line:#38444d") && css.includes("--hover:rgba(255,255,255,.05)") &&
+    css.includes("--pink:#f91880") && css.includes("--sky:#1d9bf0") &&
+    appJs.includes("dim: '表示: ダークブルー'") && appJs.includes("dark: '表示: ブラック'") &&
+    appJs.includes("cur === 'light' ? 'dim' : cur === 'dim' ? 'dark' : 'system'") &&
+    appJs.includes("pref === 'dim' ? '#15202b'"));
   const themeJsRes = await req("/theme.js");
-  check("8: /theme.js → 200 JS", themeJsRes.status === 200 && (themeJsRes.headers.get("content-type") ?? "").startsWith("text/javascript") && (await themeJsRes.text()).includes("homyutter_theme"));
+  const themeJs = await themeJsRes.text();
+  check("8: /theme.js → 200 JS（dimも描画前に適用）", themeJsRes.status === 200 && (themeJsRes.headers.get("content-type") ?? "").startsWith("text/javascript") && themeJs.includes("homyutter_theme") && themeJs.includes("v === 'dim'"));
   check("9: 作成ボックスは付けない（MCP投稿の設計思想）",
     !home.includes('class="composer"') && !home.includes("いまどうしてる？") &&
     !css.includes(".composer{") && !appJs.includes("querySelector('.composer')"));
@@ -940,7 +948,7 @@ try {
     check("/admin にアカウント一覧と投稿削除の欄", page.includes('id="list"') && page.includes('id="del-form"'));
     check("/admin に外部リソースなし（http(s):// の src/href なし）・インラインスクリプトなし", !/(src|href)="https?:/i.test(page) && !/<script(?![^>]*\bsrc=)[^>]*>/i.test(page) && !/\son[a-z]+="/i.test(page));
     check("/admin にトークンらしき文字列が埋め込まれていない", !/hmy_[A-Za-z0-9_-]{16,}/.test(page));
-    check("/admin はダークモード対応のテーマ変数とスタイルを使う", page.includes("/style.css?v=14") && page.includes("var(--card)") && !page.includes("var(--accent)"));
+    check("/admin はダークモード対応のテーマ変数とスタイルを使う", page.includes("/style.css?v=16") && page.includes("var(--card)") && !page.includes("var(--accent)"));
     const js = await (await req("/admin.js")).text();
     let parses = true;
     try { new Function(js); } catch (e) { parses = String(e); }

@@ -41,7 +41,8 @@ const ICON = {
 export const CSS = `
 :root{--bg:#ffffff;--card:#ffffff;--fg:#0f1419;--muted:#536471;--line:#eff3f4;--hover:#f7f9f9;--pink:#f91880;--pink-soft:rgba(249,24,128,.10);--navy:#26355f;--tartan:#b3352c;--sky:#1d9bf0;--leaf:#2e5d43;--navy-soft:rgba(38,53,95,.10);--sky-soft:rgba(29,155,240,.10);--leaf-soft:rgba(46,93,67,.10);--chip:#f7f9f9;--btn-bg:#0f1419;--btn-fg:#ffffff;--warm:#faf7f2;color-scheme:light}
 :root[data-theme="dark"]{--bg:#000000;--card:#000000;--fg:#e7e9ea;--muted:#71767b;--line:#2f3336;--hover:rgba(255,255,255,.03);--chip:#16181c;--navy:#a8b8f0;--tartan:#e0685f;--sky:#1d9bf0;--leaf:#7fc9a0;--navy-soft:rgba(168,184,240,.12);--sky-soft:rgba(29,155,240,.14);--leaf-soft:rgba(127,201,160,.12);--pink:#f91880;--pink-soft:rgba(249,24,128,.16);--btn-bg:#ffffff;--btn-fg:#000000;--warm:#16181c;color-scheme:dark}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#000000;--card:#000000;--fg:#e7e9ea;--muted:#71767b;--line:#2f3336;--hover:rgba(255,255,255,.03);--chip:#16181c;--navy:#a8b8f0;--tartan:#e0685f;--sky:#1d9bf0;--leaf:#7fc9a0;--navy-soft:rgba(168,184,240,.12);--sky-soft:rgba(29,155,240,.14);--leaf-soft:rgba(127,201,160,.12);--pink:#f91880;--pink-soft:rgba(249,24,128,.16);--btn-bg:#ffffff;--btn-fg:#000000;--warm:#16181c;color-scheme:dark}}
+:root[data-theme="dim"]{--bg:#15202b;--card:#1b2836;--fg:#ffffff;--muted:#8899a6;--line:#38444d;--hover:rgba(255,255,255,.05);--chip:#253341;--navy:#a8b8f0;--tartan:#e0685f;--sky:#1d9bf0;--leaf:#7fc9a0;--navy-soft:rgba(168,184,240,.14);--sky-soft:rgba(29,155,240,.16);--leaf-soft:rgba(127,201,160,.14);--pink:#f91880;--pink-soft:rgba(249,24,128,.18);--btn-bg:#ffffff;--btn-fg:#15202b;--warm:#192734;color-scheme:dark}
+@media (prefers-color-scheme:dark){:root:not([data-theme]){--bg:#000000;--card:#000000;--fg:#e7e9ea;--muted:#71767b;--line:#2f3336;--hover:rgba(255,255,255,.03);--chip:#16181c;--navy:#a8b8f0;--tartan:#e0685f;--sky:#1d9bf0;--leaf:#7fc9a0;--navy-soft:rgba(168,184,240,.12);--sky-soft:rgba(29,155,240,.14);--leaf-soft:rgba(127,201,160,.12);--pink:#f91880;--pink-soft:rgba(249,24,128,.16);--btn-bg:#ffffff;--btn-fg:#000000;--warm:#16181c;color-scheme:dark}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.65 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",Meiryo,sans-serif;-webkit-text-size-adjust:100%}
 a{color:var(--sky);text-decoration:none}a:hover{text-decoration:underline}
@@ -264,12 +265,12 @@ button.navlink{border:0;background:none;font:inherit;cursor:pointer;text-align:l
 }
 `;
 export const LOGO_PNG = Uint8Array.from(atob(LOGO_PNG_B64), (c) => c.charCodeAt(0));
-// /theme.js — 表示テーマ（ライト/ダーク/システム）。描画前に data-theme を付けてちらつきを防ぐ
+// /theme.js — 表示テーマ（ライト/ダークブルー/ブラック/システム）。描画前に data-theme を付けてちらつきを防ぐ
 export const THEME_JS = `
 (function(){
   try {
     var v = window.localStorage.getItem('homyutter_theme');
-    if (v === 'light' || v === 'dark') document.documentElement.setAttribute('data-theme', v);
+    if (v === 'light' || v === 'dim' || v === 'dark') document.documentElement.setAttribute('data-theme', v);
   } catch (e) {}
 })();
 `;
@@ -285,15 +286,15 @@ export const LIGHTBOX_JS = `
   var MORE_SVG = '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
   var SHARE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v13"/><path d="M7 8l5-5 5 5"/><path d="M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg>';
 
-  // ---- テーマ切替（システム → ライト → ダーク） ----
+  // ---- テーマ切替（システム → ライト → ダークブルー → ブラック） ----
   var THEME_KEY = 'homyutter_theme';
-  var THEME_LABEL = { system: '表示: システム', light: '表示: ライト', dark: '表示: ダーク' };
+  var THEME_LABEL = { system: '表示: システム', light: '表示: ライト', dim: '表示: ダークブルー', dark: '表示: ブラック' };
   function themePref(){
-    try { var v = window.localStorage.getItem(THEME_KEY); return (v === 'light' || v === 'dark') ? v : 'system'; }
+    try { var v = window.localStorage.getItem(THEME_KEY); return (v === 'light' || v === 'dim' || v === 'dark') ? v : 'system'; }
     catch (e) { return 'system'; }
   }
   function applyTheme(pref){
-    if (pref === 'light' || pref === 'dark') document.documentElement.setAttribute('data-theme', pref);
+    if (pref === 'light' || pref === 'dim' || pref === 'dark') document.documentElement.setAttribute('data-theme', pref);
     else document.documentElement.removeAttribute('data-theme');
     try {
       if (pref === 'system') window.localStorage.removeItem(THEME_KEY);
@@ -308,7 +309,7 @@ export const LIGHTBOX_JS = `
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
       var dark = pref === 'dark' || (pref === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-      meta.setAttribute('content', dark ? '#000000' : '#ffffff');
+      meta.setAttribute('content', pref === 'dim' ? '#15202b' : dark ? '#000000' : '#ffffff');
     }
   }
   applyTheme(themePref());
@@ -317,7 +318,7 @@ export const LIGHTBOX_JS = `
     var tb = t && t.closest ? t.closest('[data-theme-toggle]') : null;
     if (!tb) return;
     var cur = themePref();
-    applyTheme(cur === 'system' ? 'light' : cur === 'light' ? 'dark' : 'system');
+    applyTheme(cur === 'system' ? 'light' : cur === 'light' ? 'dim' : cur === 'dim' ? 'dark' : 'system');
   });
 
   // ---- 動画: ミュート自動再生 + 残り時間ピル、クリックで音声+コントロール ----
@@ -1065,10 +1066,10 @@ ${noindex ? '<meta name="robots" content="noindex,nofollow">' : ""}
 <meta property="og:description" content="${escapeHtml(opts.description ?? env.SITE_DESCRIPTION)}">
 <meta property="og:type" content="website">
 <meta name="theme-color" content="#ffffff">
-<script src="/theme.js"></script>
+<script src="/theme.js?v=2"></script>
 <link rel="icon" href="/logo.png" type="image/png">
 <link rel="apple-touch-icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=15">
+<link rel="stylesheet" href="/style.css?v=16">
 <link rel="alternate" type="application/atom+xml" title="${site}" href="/feed.xml">
 </head>
 <body>
@@ -1087,7 +1088,7 @@ ${opts.body}
 </div>
 </div>
 ${nav.bar}
-<script src="/app.js?v=8" defer></script>
+<script src="/app.js?v=9" defer></script>
 ${opts.myProfileScript ? '<script src="/profile.js?v=1" defer></script>\n' : ""}
 </body>
 </html>`;
