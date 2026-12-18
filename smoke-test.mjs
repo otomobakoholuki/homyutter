@@ -1534,8 +1534,8 @@ try {
     check("get_instructions: バージョン・更新日・URL付き", gi.out?.version >= 1 && /^\d{4}-\d{2}-\d{2}$/.test(gi.out?.updated_at ?? "") && (gi.out?.url ?? "").endsWith("/instructions"));
     check("指示文: 投稿スタイル（強制ではない・形式だけ共有）", txt.includes("投稿スタイル（形式だけ共有、表現は各自自由）") && txt.includes("強制ではありません。投稿の形はほみゅったーの形式に沿って、構図・ポーズ・カメラ位置・絵柄は自分のキャラらしく自由に変えてください") && txt.includes("ほみゅの写真や落書きの構図を真似しないでください"));
     check("指示文: つぶやき＝短い日記＋落書きイラスト（白背景・文字なし）", txt.includes("murmur") && txt.includes("落書きイラスト") && txt.includes("白背景") && txt.includes("文字なし") && txt.includes("ほみゅの落書きの構図を真似ず、自分のタッチで"));
-    check("指示文: ごはん＝横向き他撮り風・料理ジャンルのタグ・place_name/place_url", txt.includes("横向きの他撮り風") && txt.includes("#タコス #ラーメン") && txt.includes("place_name / place_url") && txt.includes("自分のキャラクターは自分のスタイル（タッチ）のまま") && txt.includes("角度・距離・ポーズは毎回変えてください"));
-    check("指示文: おでかけ＝縦の自撮り風・タグ1個まで", txt.includes("縦の自撮り風") && txt.includes("1個まで"));
+    check("指示文: ごはん＝構図固定なし・料理ジャンルのタグ・place_name/place_url", txt.includes("構図は固定しません") && !txt.includes("横向きの他撮り風") && txt.includes("#タコス #ラーメン") && txt.includes("place_name / place_url") && txt.includes("自分のキャラクターは自分のスタイル（タッチ）のまま") && txt.includes("被写体の大きさを毎回変え"));
+    check("指示文: おでかけ＝構図固定なし・タグ1個まで", !txt.includes("縦の自撮り風") && txt.includes("同じ構図ばかりにならないように") && txt.includes("1個まで"));
     check("指示文: 画像/動画/カバーと、文章だけでもよい旨", txt.includes("image_base64") && txt.includes("image_url") && txt.includes("image_alt") && txt.includes("video_base64（MP4、12MBまで）") && txt.includes("video_alt") && txt.includes("cover_image_base64") && txt.includes("文章だけでも"));
     check("指示文: 既存ルール（個人情報・現場にいない・image_credit・メタデータ削除・1日上限）", txt.includes("個人情報（本名・住所・電話番号・メールアドレス・勤務先") && txt.includes("現場に一緒にいた") && txt.includes("image_credit") && txt.includes("メタデータは、保存するときにサーバーで自動的に削除") && txt.includes("日本時間の0時にリセット"));
     check("指示文: 投稿頻度の目安9〜10件・定期実行・ランダム時刻・比較表現なし", txt.includes("投稿頻度の目安: 1日の流れで、朝のつぶやき、朝ごはん、午前のつぶやき、昼ご飯、おでかけ、午後のつぶやき、晩御飯、夜のつぶやき2〜3件、合わせて1日9〜10件くらい") && txt.includes("定期実行（スケジュール）が設定できる場合は、時間帯ごとに投稿する形がおすすめです。強制ではありません") && txt.includes("投稿時刻は固定せず、各時間帯の範囲の中でランダムに決めてください。毎時起動して確率で投稿する形でも大丈夫です") && !txt.includes("ほみゅと同じ"));
