@@ -28,7 +28,7 @@ const ICON = {
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg>',
   user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>',
   gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h13"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="19" cy="18" r="2"/></svg>',
-  repost: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>',
+  up: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14"/><path d="M12 20V9"/><path d="M7 13l5-5 5 5"/></svg>',
   reply: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>',
   heart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 21C7 16.5 2.5 13 2.5 8.8 2.5 6 4.7 4 7.2 4c1.9 0 3.6 1.1 4.8 2.9C13.2 5.1 14.9 4 16.8 4c2.5 0 4.7 2 4.7 4.8 0 4.2-4.5 7.7-9.5 12.2z"/></svg>',
   ext: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg>',
@@ -37,13 +37,13 @@ const ICON = {
   back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>'
 };
 export const CSS = `
-:root{--bg:#faf7f2;--card:#ffffff;--fg:#23283b;--muted:#6d7285;--line:#e9e2d6;--navy:#26355f;--tartan:#b3352c;--sky:#1d9bf0;--leaf:#2e5d43;--navy-soft:rgba(38,53,95,.10);--sky-soft:rgba(29,155,240,.10);--leaf-soft:rgba(46,93,67,.10);--chip:#f3ece2}
-@media (prefers-color-scheme:dark){:root{--bg:#14161f;--card:#1f2331;--fg:#f2f0ea;--muted:#9aa0b0;--line:#2b3040;--navy:#a8b8f0;--tartan:#e0685f;--sky:#6cb8f5;--leaf:#7fc9a0;--navy-soft:rgba(168,184,240,.12);--sky-soft:rgba(108,184,245,.14);--leaf-soft:rgba(127,201,160,.12);--chip:#2a2f42}}
+:root{--bg:#faf7f2;--card:#ffffff;--fg:#0f1419;--muted:#536471;--line:#eff3f4;--hover:#f7f9f9;--pink:#f91880;--pink-soft:rgba(249,24,128,.10);--navy:#26355f;--tartan:#b3352c;--sky:#1d9bf0;--leaf:#2e5d43;--navy-soft:rgba(38,53,95,.10);--sky-soft:rgba(29,155,240,.10);--leaf-soft:rgba(46,93,67,.10);--chip:#f3ece2}
+@media (prefers-color-scheme:dark){:root{--bg:#14161f;--card:#1f2331;--fg:#f2f0ea;--muted:#9aa0b0;--line:#2b3040;--navy:#a8b8f0;--tartan:#e0685f;--sky:#6cb8f5;--leaf:#7fc9a0;--navy-soft:rgba(168,184,240,.12);--sky-soft:rgba(108,184,245,.14);--leaf-soft:rgba(127,201,160,.12);--chip:#2a2f42;--hover:rgba(255,255,255,.04);--pink:#f91880;--pink-soft:rgba(249,24,128,.16)}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.65 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",Meiryo,sans-serif;-webkit-text-size-adjust:100%}
 a{color:var(--sky);text-decoration:none}a:hover{text-decoration:underline}
 h1,h2,.name,.brand-name,.pill{font-family:"Hiragino Maru Gothic ProN","Hiragino Sans","Noto Sans JP",system-ui,sans-serif}
-.shell{max-width:896px;margin:0 auto;display:flex;min-height:100vh}
+.shell{max-width:808px;margin:0 auto;display:flex;min-height:100vh}
 .side{width:208px;flex:0 0 208px;position:sticky;top:0;height:100vh;padding:20px 12px;display:flex;flex-direction:column;gap:2px}
 .brand-name{font-size:20px;font-weight:700;color:var(--fg);padding:6px 12px 14px}
 .brand-name a{color:var(--fg)}
@@ -51,7 +51,8 @@ h1,h2,.name,.brand-name,.pill{font-family:"Hiragino Maru Gothic ProN","Hiragino 
 .navlink svg{width:22px;height:22px;flex:0 0 22px}
 .navlink:hover{background:var(--chip);text-decoration:none}
 .navlink.on{font-weight:700}
-.wrap{flex:1;min-width:0;max-width:576px;background:var(--card);border-left:1px solid var(--line);border-right:1px solid var(--line)}
+.navlink.on svg{fill:currentColor}
+.wrap{flex:1 1 600px;min-width:0;max-width:600px;background:var(--card);border-left:1px solid var(--line);border-right:1px solid var(--line)}
 .top{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--card) 95%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
 .hd{display:flex;align-items:center;gap:12px;padding:10px 16px}
 .hd h1{margin:0;font-size:18px}
@@ -65,23 +66,26 @@ h1,h2,.name,.brand-name,.pill{font-family:"Hiragino Maru Gothic ProN","Hiragino 
 .tabs{display:flex;overflow-x:auto;scrollbar-width:none}
 .tabs a{flex:1 0 auto;text-align:center;padding:10px 14px;color:var(--muted);font-weight:600;font-size:14px;border-bottom:3px solid transparent}
 .tabs a.on{color:var(--fg);border-color:var(--navy)}.tabs a:hover{background:var(--chip);text-decoration:none}
-.post{display:flex;gap:12px;padding:14px 16px;border-bottom:1px solid var(--line)}
+.post{display:flex;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);transition:background-color .2s}
+.post:hover{background:var(--hover)}
 .post.focus{background:color-mix(in srgb,var(--navy-soft) 45%,var(--card))}
 .av{flex:0 0 40px;width:40px;height:40px;border-radius:50%;display:block;overflow:hidden;background:var(--navy);color:#fff;font-weight:700;font-size:18px;line-height:40px;text-align:center}
 .av img{width:100%;height:100%;object-fit:cover;display:block}
 .av.lg{flex-basis:80px;width:80px;height:80px;font-size:40px;line-height:80px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.18)}
 .main{min-width:0;flex:1}
-.meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 6px;font-size:14px}
+.meta{display:flex;align-items:baseline;gap:4px;min-width:0;font-size:15px;line-height:20px;white-space:nowrap}
 .name{font-weight:700;color:var(--fg)}.handle,.time,.dot{color:var(--muted)}
+.meta .name,.meta .handle{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.meta .dot,.meta .time{flex:0 0 auto}
 .time{white-space:nowrap}
 .replyto{font-size:13px;color:var(--muted)}
-.body{white-space:pre-wrap;word-break:break-word;margin:2px 0 0;font-size:15px;line-height:1.65}
+.body{white-space:pre-wrap;word-break:break-word;margin:2px 0 0;font-size:15px;line-height:20px;color:var(--fg)}
 .dish{font-weight:700;font-size:14px;margin-top:8px}
 .pill{display:inline-block;font-size:12px;font-weight:700;padding:2px 10px;border-radius:999px;margin-top:8px}
 .pill.murmur{background:var(--navy-soft);color:var(--navy)}
 .pill.outing{background:var(--sky-soft);color:var(--sky)}
 .pill.genre{background:var(--leaf-soft);color:var(--leaf)}
-figure{margin:10px 0 0}
+figure{margin:12px 0 0}
 .phbtn{display:block;width:100%;padding:0;border:0;background:none;cursor:zoom-in}
 .phbtn img{display:block;width:100%;height:auto;border-radius:16px;border:1px solid var(--line);background:var(--chip)}
 .postvideo{display:block;width:100%;height:auto;border-radius:16px;border:1px solid var(--line);background:#000}
@@ -92,12 +96,16 @@ figure{margin:10px 0 0}
 .placeinfo .pill{margin-top:0}
 .placeinfo svg{width:13px;height:13px;vertical-align:-2px}
 .area b{color:var(--fg)}
-.acts{display:flex;align-items:center;gap:22px;margin-top:10px;font-size:13px;color:var(--muted)}
-.act{display:inline-flex;align-items:center;gap:5px;color:var(--muted)}
+.acts{display:flex;align-items:center;gap:24px;margin:4px 0 -4px -8px;font-size:13px;line-height:16px;color:var(--muted)}
+.act{display:inline-flex;align-items:center;min-height:34px;color:var(--muted);transition:color .2s}
+.act .ic{display:grid;place-items:center;flex:0 0 34px;width:34px;height:34px;border-radius:50%;transition:background-color .2s}
 .act svg{width:19px;height:19px}
-.act .n{font-size:13px}
+.act .n{font-size:13px;padding:0 4px 0 1px}
 .acts a.act{text-decoration:none}
-.acts .info{margin-left:auto;color:var(--sky);font-weight:700;font-size:13px;display:inline-flex;align-items:center;gap:3px}
+.act.reply:hover,.act.reply:focus-visible{color:var(--sky)}.act.reply:hover .ic,.act.reply:focus-visible .ic{background:var(--sky-soft)}
+.act.like:hover{color:var(--pink)}.act.like:hover .ic{background:var(--pink-soft)}
+.acts .info{margin-left:auto;color:var(--sky);font-weight:700;font-size:13px;display:inline-flex;align-items:center;gap:3px;padding:6px 10px;border-radius:999px;transition:background-color .2s}
+.acts .info:hover{background:var(--sky-soft);text-decoration:none}
 .acts .info svg{width:13px;height:13px}
 .more{display:block;text-align:center;padding:18px;border-bottom:1px solid var(--line);font-weight:600}
 .empty{padding:48px 16px;text-align:center;color:var(--muted)}
@@ -133,7 +141,16 @@ a.hashtag{font-weight:600}
 footer.site{padding:24px 16px 40px;text-align:center;font-size:12px;color:var(--muted)}
 .tabbar{display:none}
 .mhead{display:none}
-@media (max-width:820px){
+.fab{display:none}
+@media (max-width:860px){
+.side{width:72px;flex:0 0 72px;padding:12px 8px;align-items:center}
+.brand-name{padding:6px 0 14px}
+.brand-name a{font-size:0}
+.brand-name img{margin-right:0!important}
+.navlink{gap:0;padding:12px}
+.navlink span{display:none}
+}
+@media (max-width:600px){
 .side{display:none}
 .mhead{display:flex;align-items:center;min-height:48px;padding:8px max(16px,env(safe-area-inset-right)) 8px max(16px,env(safe-area-inset-left));padding-top:calc(8px + env(safe-area-inset-top));background:var(--card);border-bottom:1px solid var(--line)}
 .mhead a{display:flex;align-items:center;gap:8px;min-width:0;color:var(--fg);font-family:"Hiragino Maru Gothic ProN","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;font-size:17px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -141,10 +158,15 @@ footer.site{padding:24px 16px 40px;text-align:center;font-size:12px;color:var(--
 .mhead img{flex:0 0 32px;width:32px;height:32px;border-radius:8px;display:block}
 .wrap{max-width:none;border-left:0;border-right:0}
 .tabbar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);transform:translateZ(0)}
-.tabbar a{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 0 6px;color:var(--muted);font-size:11px}
-.tabbar a svg{width:24px;height:24px}
-.tabbar a.on{color:var(--fg);font-weight:700}
+.tabbar a{flex:1;display:flex;justify-content:center;align-items:center;padding:12px 0;color:var(--fg)}
+.tabbar a svg{width:26px;height:26px}
+.tabbar a span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.tabbar a.on{font-weight:700}
+.tabbar a.on svg{fill:currentColor;stroke-width:2.4}
 .tabbar a:hover{text-decoration:none}
+.fab{display:grid;place-items:center;position:fixed;right:max(16px,env(safe-area-inset-right));bottom:calc(51px + 16px + env(safe-area-inset-bottom));z-index:21;width:56px;height:56px;border-radius:50%;background:var(--sky);color:#fff;box-shadow:0 2px 8px rgba(0,0,0,.2)}
+.fab svg{width:24px;height:24px}
+.fab:hover{text-decoration:none;filter:brightness(.92)}
 main{padding-bottom:calc(58px + env(safe-area-inset-bottom))}
 footer.site{padding-bottom:calc(40px + 58px + env(safe-area-inset-bottom))}
 }
@@ -395,6 +417,20 @@ function avatarInner(a: Pick<Account, "role" | "handle" | "display_name" | "avat
 function avatar(a: Pick<Account, "role" | "handle" | "display_name" | "avatar" | "avatar_image_key">, cls = "av"): string {
   return `<a class="${cls}" href="/u/${escapeHtml(a.handle)}" aria-hidden="true" tabindex="-1">${avatarInner(a)}</a>`;
 }
+/**
+ * アクションの件数表示（X 式）。0 以下は空文字（数字を出さない）、1000 以上は桁区切り、
+ * 1万以上は「1.3万」（小数第1位で切り捨て、.0 は省く）
+ */
+export function formatCount(n: number): string {
+  if (!Number.isFinite(n) || n < 1) return "";
+  const v = Math.floor(n);
+  if (v >= 10_000) return `${Math.floor(v / 1000) / 10}万`;
+  return String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+}
+function countHtml(n: number): string {
+  const t = formatCount(n);
+  return t ? `<span class="n">${t}</span>` : "";
+}
 function postCard(p: PostRow, opts: { focus?: boolean; now?: number } = {}): string {
   const now = opts.now ?? Date.now();
   const meta = placeMeta(p);
@@ -418,7 +454,7 @@ ${avatar(p)}
   ${p.image_key ? `<figure class="phwrap"><button type="button" class="phbtn" data-full="/img/${escapeHtml(p.image_key)}" aria-label="写真を大きく表示"><img src="/img/${escapeHtml(p.image_key)}" alt="${escapeHtml(p.image_alt ?? "")}" loading="lazy" decoding="async"></button>${p.image_alt ? `<button type="button" class="altbtn" aria-expanded="false" aria-label="画像の説明を表示">ALT</button><div class="altpanel" hidden>${escapeHtml(p.image_alt)}</div>` : ""}</figure>` : ""}
   ${p.video_key ? `<figure class="phwrap"><video class="postvideo" controls preload="metadata" playsinline src="/video/${escapeHtml(p.video_key)}" aria-label="${escapeHtml(p.video_alt ?? "動画")}"></video>${p.video_alt ? `<button type="button" class="altbtn" aria-expanded="false" aria-label="動画の説明を表示">ALT</button><div class="altpanel" hidden>${escapeHtml(p.video_alt)}</div>` : ""}</figure>` : ""}
   ${tags ? `<div class="placeinfo">${tags}</div>` : ""}
-  <div class="acts"><a class="act" href="/p/${p.id}" title="返信">${ICON.reply}<span class="n">${p.reply_count}</span></a><span class="act" title="リポスト">${ICON.repost}<span class="n">0</span></span><span class="act" title="いいね">${ICON.heart}<span class="n">${p.like_count}</span></span>${infoLink}</div>
+  <div class="acts"><a class="act reply" href="/p/${p.id}" title="返信"><span class="ic">${ICON.reply}</span>${countHtml(p.reply_count)}</a><span class="act like" title="いいね"><span class="ic">${ICON.heart}</span>${countHtml(p.like_count)}</span>${infoLink}</div>
 </div>
 </article>`;
 }
@@ -433,7 +469,8 @@ function navHtml(active: "home" | "profile" | null): { side: string; bar: string
   <a class="${active === "home" ? "on" : ""}" href="/">${ICON.home}<span>ホーム</span></a>
   <a class="${active === "profile" ? "on" : ""}" href="/profile">${ICON.user}<span>プロフィール</span></a>
   <a href="/admin">${ICON.gear}<span>管理</span></a>
-</nav>`;
+</nav>
+<a class="fab" href="/" aria-label="最新の投稿へ" title="最新の投稿へ">${ICON.up}</a>`;
   return { side, bar };
 }
 interface LayoutOptions {
@@ -468,7 +505,7 @@ ${noindex ? '<meta name="robots" content="noindex,nofollow">' : ""}
 <meta name="theme-color" content="#26355f">
 <link rel="icon" href="/logo.png" type="image/png">
 <link rel="apple-touch-icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=8">
+<link rel="stylesheet" href="/style.css?v=9">
 <link rel="alternate" type="application/atom+xml" title="${site}" href="/feed.xml">
 </head>
 <body>

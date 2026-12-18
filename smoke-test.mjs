@@ -363,7 +363,7 @@ try {
   }
   const css = await (await req("/style.css")).text();
   for (const color of ["#faf7f2", "#26355f", "#b3352c", "#1d9bf0", "#2e5d43"]) check(`style.css に ${color}`, css.includes(color));
-  check("style.css: 中央576px / サイドバー208px / ダークモード", css.includes("max-width:576px") && css.includes("width:208px") && css.includes("prefers-color-scheme:dark"));
+  check("style.css: 中央600px / サイドバー208px / ダークモード", css.includes("max-width:600px") && css.includes("width:208px") && css.includes("prefers-color-scheme:dark"));
   for (const path of ["/logo.png", "/favicon.ico"]) {
     const res = await req(path);
     const b = new Uint8Array(await res.arrayBuffer());
@@ -656,8 +656,8 @@ try {
     const h = await (await req(path)).text();
     check(`${path}: モバイルヘッダあり`, h.includes('<div class="mhead">') && h.indexOf('class="mhead"') < h.indexOf('<header class="top">'));
   }
-  check("style.css: モバイルヘッダは 820px 以下だけ表示・safe-area 対応・角丸ロゴ・sticky なし", css.includes(".mhead{display:none}") &&
-    /@media \(max-width:820px\)\{[^@]*\.mhead\{display:flex[^}]*safe-area-inset-top/.test(css) &&
+  check("style.css: モバイルヘッダは 600px 以下だけ表示・safe-area 対応・角丸ロゴ・sticky なし", css.includes(".mhead{display:none}") &&
+    /@media \(max-width:600px\)\{[^@]*\.mhead\{display:flex[^}]*safe-area-inset-top/.test(css) &&
     /\.mhead img\{[^}]*width:32px;height:32px;border-radius:8px/.test(css) && !/\.mhead\{[^}]*position:/.test(css) && css.includes(".top{position:sticky;top:0"));
   check("style.css: ダークモード対応（色はテーマ変数）", /\.mhead\{display:flex[^}]*background:var\(--card\)[^}]*border-bottom:1px solid var\(--line\)/.test(css) && /\.mhead a\{[^}]*color:var\(--fg\)/.test(css));
   check("下部タブバー: body 直下・fixed bottom:0・safe-area・不透明背景（iOS で浮かない）",
@@ -666,10 +666,24 @@ try {
     !/\.tabbar\{[^}]*backdrop-filter/.test(css) &&
     css.includes("main{padding-bottom:calc(58px + env(safe-area-inset-bottom))}") &&
     css.includes("footer.site{padding-bottom:calc(40px + 58px + env(safe-area-inset-bottom))}"));
-  check("viewport-fit=cover と style.css?v=8", home.includes('content="width=device-width,initial-scale=1,viewport-fit=cover"') && home.includes('/style.css?v=8'));
+  check("viewport-fit=cover と style.css?v=9", home.includes('content="width=device-width,initial-scale=1,viewport-fit=cover"') && home.includes('/style.css?v=9'));
   check("app.js: ライトボックスにも ALT ボタン（alt があるときだけ）", /var altText = [^;]*getAttribute\('alt'\)[^;]*;\s*if\(altText\)\{[\s\S]*?lab\.className = 'altbtn';[\s\S]*?setAttribute\('aria-expanded', 'false'\)[\s\S]*?setAttribute\('aria-label', '画像の説明を表示'\)[\s\S]*?lap\.className = 'altpanel'; lap\.hidden = true;[\s\S]*?lap\.textContent = altText;[\s\S]*?imgWrap\.appendChild\(lab\); imgWrap\.appendChild\(lap\);/.test(appJs));
   check("app.js: ライトボックスは画像の外側(.lb-img 自身)のタップでだけ閉じる", appJs.includes("if(ev.target === imgWrap) closeLb(ov, btn);"));
   check("style.css: ライトボックスの ALT は既存の .altbtn/.altpanel を流用", css.includes(".lb-img{flex:1;min-width:0;display:grid;place-items:center;position:relative}") && css.includes(".lb-img .altpanel{"));
+  check("X式UI: カード骨格（40pxアバター/12px間隔/15px本文/区切り線/ホバー色）",
+    css.includes(".post{display:flex;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line)") &&
+    css.includes(".post:hover{background:var(--hover)}") && css.includes("--hover:#f7f9f9") &&
+    css.includes(".av{flex:0 0 40px;width:40px;height:40px") &&
+    css.includes(".body{white-space:pre-wrap;word-break:break-word;margin:2px 0 0;font-size:15px;line-height:20px") &&
+    css.includes("--fg:#0f1419") && css.includes("--muted:#536471") && css.includes("--line:#eff3f4"));
+  check("X式UI: アクションバー（34px円ホバー/返信青/いいねピンク）",
+    css.includes(".act .ic{display:grid;place-items:center;flex:0 0 34px;width:34px;height:34px;border-radius:50%") &&
+    css.includes(".act.reply:hover") && css.includes("--pink:#f91880") && css.includes(".act.like:hover .ic{background:var(--pink-soft)}") &&
+    home.includes('class="act reply"') && home.includes('class="act like"') && !home.includes('title="リポスト"'));
+  check("X式UI: 中央600px/段階的非表示/モバイルFAB",
+    css.includes(".wrap{flex:1 1 600px;min-width:0;max-width:600px") &&
+    css.includes("@media (max-width:860px)") && css.includes(".navlink span{display:none}") &&
+    css.includes(".fab{display:grid;place-items:center;position:fixed") && home.includes('class="fab"'));
   const homeRes = await req("/");
   check("セキュリティヘッダ（CSP 等）", (homeRes.headers.get("content-security-policy") ?? "").includes("default-src 'none'") && homeRes.headers.get("x-robots-tag") === "noindex, nofollow");
   await homeRes.arrayBuffer();
@@ -826,7 +840,7 @@ try {
     check("/admin にアカウント一覧と投稿削除の欄", page.includes('id="list"') && page.includes('id="del-form"'));
     check("/admin に外部リソースなし（http(s):// の src/href なし）・インラインスクリプトなし", !/(src|href)="https?:/i.test(page) && !/<script(?![^>]*\bsrc=)[^>]*>/i.test(page) && !/\son[a-z]+="/i.test(page));
     check("/admin にトークンらしき文字列が埋め込まれていない", !/hmy_[A-Za-z0-9_-]{16,}/.test(page));
-    check("/admin はダークモード対応のテーマ変数とスタイルを使う", page.includes("/style.css?v=8") && page.includes("var(--card)") && !page.includes("var(--accent)"));
+    check("/admin はダークモード対応のテーマ変数とスタイルを使う", page.includes("/style.css?v=9") && page.includes("var(--card)") && !page.includes("var(--accent)"));
     const js = await (await req("/admin.js")).text();
     let parses = true;
     try { new Function(js); } catch (e) { parses = String(e); }
