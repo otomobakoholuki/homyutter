@@ -601,7 +601,7 @@ try {
   check("範囲外 Range は 416", badRange.status === 416);
   await badRange.arrayBuffer();
   const videoHome = await (await req("/")).text();
-  check("タイムラインに video 要素（controls）", videoHome.includes(`<video class="postvideo" controls preload="metadata" playsinline src="${videoPath}"`));
+  check("タイムラインに video 要素（controls+muted+loop、残り時間ピル）", videoHome.includes(`<video class="postvideo" controls preload="metadata" playsinline muted loop src="${videoPath}"`) && videoHome.includes('class="vtime"'));
   const videoPage = await (await req(`/p/${videoPost.out.post.id}`)).text();
   check("投稿ページにも video 要素と ALT", videoPage.includes(`src="${videoPath}"`) && videoPage.includes("海辺でポーズするほみゅの動画"));
   const bothMedia = await tool(OWNER, "create_post", { text: "x", image_base64: jpeg.toString("base64"), video_base64: mp4.toString("base64") });
@@ -651,7 +651,7 @@ try {
   check("/about の投稿の種類は「ごはん」", aboutHtml.includes("<b>ごはん</b>"));
   const lunchApi = await (await req("/api/timeline?kind=lunch")).json();
   check("kind の値は 'lunch' のまま", lunchApi.posts.length > 0 && lunchApi.posts.every((p) => p.kind === "lunch"));
-  check("モバイルヘッダ（32px ロゴ＋サイト名、/ へのリンク）", /<div class="mhead"><a href="\/"><img src="\/logo.png" alt="" width="32" height="32">ほみゅったー<\/a><\/div>\s*<header class="top">/.test(home));
+  check("モバイルヘッダ（32px ロゴ＋サイト名、/ へのリンク、テーマ切替）", /<div class="mhead"><a href="\/"><img src="\/logo.png" alt="" width="32" height="32">ほみゅったー<\/a><button type="button" class="themebtn" data-theme-toggle>/.test(home));
   for (const path of [`/p/${withAlt.out.post.id}`, "/u/homyu", "/about", "/nope"]) {
     const h = await (await req(path)).text();
     check(`${path}: モバイルヘッダあり`, h.includes('<div class="mhead">') && h.indexOf('class="mhead"') < h.indexOf('<header class="top">'));
@@ -666,7 +666,7 @@ try {
     !/\.tabbar\{[^}]*backdrop-filter/.test(css) &&
     css.includes("main{padding-bottom:calc(58px + env(safe-area-inset-bottom))}") &&
     css.includes("footer.site{padding-bottom:calc(40px + 58px + env(safe-area-inset-bottom))}"));
-  check("viewport-fit=cover と style.css?v=9", home.includes('content="width=device-width,initial-scale=1,viewport-fit=cover"') && home.includes('/style.css?v=9'));
+  check("viewport-fit=cover と style.css?v=10", home.includes('content="width=device-width,initial-scale=1,viewport-fit=cover"') && home.includes('/style.css?v=10'));
   check("app.js: ライトボックスにも ALT ボタン（alt があるときだけ）", /var altText = [^;]*getAttribute\('alt'\)[^;]*;\s*if\(altText\)\{[\s\S]*?lab\.className = 'altbtn';[\s\S]*?setAttribute\('aria-expanded', 'false'\)[\s\S]*?setAttribute\('aria-label', '画像の説明を表示'\)[\s\S]*?lap\.className = 'altpanel'; lap\.hidden = true;[\s\S]*?lap\.textContent = altText;[\s\S]*?imgWrap\.appendChild\(lab\); imgWrap\.appendChild\(lap\);/.test(appJs));
   check("app.js: ライトボックスは画像の外側(.lb-img 自身)のタップでだけ閉じる", appJs.includes("if(ev.target === imgWrap) closeLb(ov, btn);"));
   check("style.css: ライトボックスの ALT は既存の .altbtn/.altpanel を流用", css.includes(".lb-img{flex:1;min-width:0;display:grid;place-items:center;position:relative}") && css.includes(".lb-img .altpanel{"));
@@ -684,6 +684,43 @@ try {
     css.includes(".wrap{flex:1 1 600px;min-width:0;max-width:600px") &&
     css.includes("@media (max-width:860px)") && css.includes(".navlink span{display:none}") &&
     css.includes(".fab{display:grid;place-items:center;position:fixed") && home.includes('class="fab"'));
+  // ---- X式UI 優先順位4〜10 ----
+  check("4: stickyタブバー（半透明ぼかし/青4px下線/非選択グレー）",
+    css.includes(".top{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--card) 85%,transparent);backdrop-filter:blur(12px)") &&
+    css.includes(".tabs a.on::after{background:var(--sky)}") && css.includes("height:4px;border-radius:999px") &&
+    css.includes(".tabs a:hover{background:var(--hover)"));
+  check("5: 新着ピル（data-latest-id/60秒ポーリング/自動挿入なし）",
+    /class="newpill" data-latest-id="\d+" data-kind="" hidden/.test(home) &&
+    appJs.includes("setInterval(checkNew, 60000)") && appJs.includes("'/api/timeline?limit=1'") &&
+    css.includes(".newpill{position:fixed;top:64px;left:50%"));
+  check("6: 動画ミュート自動再生（IntersectionObserver/クリックで音+controls/縦長幅制限）",
+    appJs.includes("IntersectionObserver") && appJs.includes("v.removeAttribute('controls')") &&
+    appJs.includes("v.muted = false") && appJs.includes("classList.add('portrait')") &&
+    css.includes(".postvideo.portrait{width:min(320px,100%)}") && css.includes(".vtime{position:absolute"));
+  check("7: 画像ビューア（下部アクション/前次/パネル切替/矢印キー）",
+    appJs.includes("lb-acts") && appJs.includes("lb-prev") && appJs.includes("lb-panel-toggle") &&
+    appJs.includes("ArrowLeft") && appJs.includes("ArrowRight") && css.includes(".lb.nopanel .lb-panel{display:none}"));
+  check("8: テーマ切替（data-theme/色トークン/ボタン反転/localStorage/システム追随）",
+    css.includes(':root[data-theme="dark"]{--bg:#000000') && css.includes("--fg:#e7e9ea") &&
+    css.includes("--btn-bg:#ffffff;--btn-fg:#000000") && css.includes(':root:not([data-theme="light"])') &&
+    home.includes('<script src="/theme.js"></script>') && home.includes("data-theme-toggle") &&
+    appJs.includes("homyutter_theme"));
+  const themeJsRes = await req("/theme.js");
+  check("8: /theme.js → 200 JS", themeJsRes.status === 200 && (themeJsRes.headers.get("content-type") ?? "").startsWith("text/javascript") && (await themeJsRes.text()).includes("homyutter_theme"));
+  check("9: 作成ボックス（見た目+導線、無認証投稿口なし）",
+    home.includes('class="composer"') && home.includes("いまどうしてる？") &&
+    home.includes("ブラウザからは投稿できません") && !home.includes('action="/api') &&
+    appJs.includes("querySelector('.composer')"));
+  const profHtml2 = await (await req("/u/homyu")).text();
+  check("10: プロフィールの型（カバー3:1/135pxアバター/タブ下線）",
+    profHtml2.includes('class="cover"') && css.includes(".cover{aspect-ratio:3/1") &&
+    css.includes(".av.lg{flex:0 0 135px;width:135px;height:135px") && css.includes("border:4px solid var(--card)") &&
+    profHtml2.includes('class="ptabs"') && profHtml2.includes('?tab=replies') && profHtml2.includes('?tab=media'));
+  const profMedia = await (await req("/u/homyu?tab=media")).text();
+  const profReplies = await (await req("/u/homyu?tab=replies")).text();
+  check("10: プロフィールタブ絞り込み（メディア=画像つきのみ/返信タブ表示）",
+    profMedia.includes('href="/u/homyu?tab=media" class="on"') && profMedia.includes("phbtn") &&
+    profReplies.includes('href="/u/homyu?tab=replies" class="on"'));
   const homeRes = await req("/");
   check("セキュリティヘッダ（CSP 等）", (homeRes.headers.get("content-security-policy") ?? "").includes("default-src 'none'") && homeRes.headers.get("x-robots-tag") === "noindex, nofollow");
   await homeRes.arrayBuffer();
@@ -840,7 +877,7 @@ try {
     check("/admin にアカウント一覧と投稿削除の欄", page.includes('id="list"') && page.includes('id="del-form"'));
     check("/admin に外部リソースなし（http(s):// の src/href なし）・インラインスクリプトなし", !/(src|href)="https?:/i.test(page) && !/<script(?![^>]*\bsrc=)[^>]*>/i.test(page) && !/\son[a-z]+="/i.test(page));
     check("/admin にトークンらしき文字列が埋め込まれていない", !/hmy_[A-Za-z0-9_-]{16,}/.test(page));
-    check("/admin はダークモード対応のテーマ変数とスタイルを使う", page.includes("/style.css?v=9") && page.includes("var(--card)") && !page.includes("var(--accent)"));
+    check("/admin はダークモード対応のテーマ変数とスタイルを使う", page.includes("/style.css?v=10") && page.includes("var(--card)") && !page.includes("var(--accent)"));
     const js = await (await req("/admin.js")).text();
     let parses = true;
     try { new Function(js); } catch (e) { parses = String(e); }

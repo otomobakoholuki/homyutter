@@ -10,6 +10,7 @@ import {
   LIGHTBOX_JS,
   LOGO_PNG,
   MY_PROFILE_JS,
+  THEME_JS,
   aboutPage,
   atomFeed,
   myProfilePage,
@@ -82,6 +83,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     return json({ user: publicAccount(acc, origin) }, 200, READ_CORS);
   }
   if (path === "/style.css") return new Response(CSS, { headers: { "content-type": "text/css; charset=utf-8", "cache-control": "public, max-age=86400" } });
+  if (path === "/theme.js") return new Response(THEME_JS, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=86400" } });
   if (path === "/app.js") return new Response(LIGHTBOX_JS, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=86400" } });
   if (path === "/profile.js")
     return new Response(MY_PROFILE_JS, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=86400" } });
@@ -127,16 +129,19 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (m = path.match(/^\/u\/([A-Za-z0-9_]{1,20})$/)) {
     const acc = await getAccountByHandle(env, m[1]);
     if (!acc) return html(env, notFoundPage(env), 404);
+    const ptabRaw = url.searchParams.get("tab");
+    const ptab = ptabRaw === "replies" || ptabRaw === "media" ? ptabRaw : "posts";
     const [rows, count, places] = await Promise.all([
       listPosts(env, {
         limit: PAGE_SIZE,
         handle: acc.handle,
+        filter: ptab,
         before: clampInt(url.searchParams.get("before"), 0, Number.MAX_SAFE_INTEGER, 0) || null
       }),
       env.DB.prepare("SELECT COUNT(*) AS n FROM posts WHERE account_id = ? AND deleted_at IS NULL").bind(acc.id).first<{ n: number }>(),
       env.DB.prepare("SELECT COUNT(DISTINCT place_name) AS n FROM posts WHERE account_id = ? AND place_name IS NOT NULL AND deleted_at IS NULL").bind(acc.id).first<{ n: number }>()
     ]);
-    return html(env, profilePage(env, acc, rows, count?.n ?? 0, places?.n ?? 0, PAGE_SIZE));
+    return html(env, profilePage(env, acc, rows, count?.n ?? 0, places?.n ?? 0, PAGE_SIZE, ptab));
   }
   // 自分のプロフィール選択。保存先はブラウザの localStorage で、サーバーはメンバー一覧（停止中を除く）を返すだけ（誰が見ても同じ内容）
   if (path === "/profile") {

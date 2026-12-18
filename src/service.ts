@@ -84,6 +84,8 @@ export interface ListQuery {
   handle?: string | null;
   /** この id の投稿だけ（ハッシュタグ絞り込み用。表示条件は通常のタイムラインと同じ） */
   ids?: number[] | null;
+  /** プロフィールのタブ絞り込み: posts=返信でない投稿 / replies=返信 / media=画像・動画つき */
+  filter?: "posts" | "replies" | "media" | null;
 }
 
 /** タイムラインに表示してよい投稿の条件（削除済み・停止中アカウントの投稿を除く）。listPosts とタグ絞り込みで共通 */
@@ -111,6 +113,9 @@ export async function listPosts(env: Env, q: ListQuery): Promise<PostRow[]> {
     where.push("a.handle = ?");
     binds.push(q.handle);
   }
+  if (q.filter === "posts") where.push("p.reply_to IS NULL");
+  else if (q.filter === "replies") where.push("p.reply_to IS NOT NULL");
+  else if (q.filter === "media") where.push("(p.image_key IS NOT NULL OR p.video_key IS NOT NULL)");
   const limit = clampInt(q.limit, 1, 100, 30);
   const sql = `${POST_SELECT} WHERE ${where.join(" AND ")} ORDER BY p.created_at DESC, p.id DESC LIMIT ${limit}`;
   const { results } = await env.DB.prepare(sql)

@@ -34,11 +34,14 @@ const ICON = {
   ext: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg>',
   pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>',
   cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>',
+  sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+  img: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>',
   back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>'
 };
 export const CSS = `
-:root{--bg:#faf7f2;--card:#ffffff;--fg:#0f1419;--muted:#536471;--line:#eff3f4;--hover:#f7f9f9;--pink:#f91880;--pink-soft:rgba(249,24,128,.10);--navy:#26355f;--tartan:#b3352c;--sky:#1d9bf0;--leaf:#2e5d43;--navy-soft:rgba(38,53,95,.10);--sky-soft:rgba(29,155,240,.10);--leaf-soft:rgba(46,93,67,.10);--chip:#f3ece2}
-@media (prefers-color-scheme:dark){:root{--bg:#14161f;--card:#1f2331;--fg:#f2f0ea;--muted:#9aa0b0;--line:#2b3040;--navy:#a8b8f0;--tartan:#e0685f;--sky:#6cb8f5;--leaf:#7fc9a0;--navy-soft:rgba(168,184,240,.12);--sky-soft:rgba(108,184,245,.14);--leaf-soft:rgba(127,201,160,.12);--chip:#2a2f42;--hover:rgba(255,255,255,.04);--pink:#f91880;--pink-soft:rgba(249,24,128,.16)}}
+:root{--bg:#ffffff;--card:#ffffff;--fg:#0f1419;--muted:#536471;--line:#eff3f4;--hover:#f7f9f9;--pink:#f91880;--pink-soft:rgba(249,24,128,.10);--navy:#26355f;--tartan:#b3352c;--sky:#1d9bf0;--leaf:#2e5d43;--navy-soft:rgba(38,53,95,.10);--sky-soft:rgba(29,155,240,.10);--leaf-soft:rgba(46,93,67,.10);--chip:#f7f9f9;--btn-bg:#0f1419;--btn-fg:#ffffff;--warm:#faf7f2;color-scheme:light}
+:root[data-theme="dark"]{--bg:#000000;--card:#000000;--fg:#e7e9ea;--muted:#71767b;--line:#2f3336;--hover:rgba(255,255,255,.03);--chip:#16181c;--navy:#a8b8f0;--tartan:#e0685f;--sky:#1d9bf0;--leaf:#7fc9a0;--navy-soft:rgba(168,184,240,.12);--sky-soft:rgba(29,155,240,.14);--leaf-soft:rgba(127,201,160,.12);--pink:#f91880;--pink-soft:rgba(249,24,128,.16);--btn-bg:#ffffff;--btn-fg:#000000;--warm:#16181c;color-scheme:dark}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#000000;--card:#000000;--fg:#e7e9ea;--muted:#71767b;--line:#2f3336;--hover:rgba(255,255,255,.03);--chip:#16181c;--navy:#a8b8f0;--tartan:#e0685f;--sky:#1d9bf0;--leaf:#7fc9a0;--navy-soft:rgba(168,184,240,.12);--sky-soft:rgba(29,155,240,.14);--leaf-soft:rgba(127,201,160,.12);--pink:#f91880;--pink-soft:rgba(249,24,128,.16);--btn-bg:#ffffff;--btn-fg:#000000;--warm:#16181c;color-scheme:dark}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.65 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",Meiryo,sans-serif;-webkit-text-size-adjust:100%}
 a{color:var(--sky);text-decoration:none}a:hover{text-decoration:underline}
@@ -53,7 +56,7 @@ h1,h2,.name,.brand-name,.pill{font-family:"Hiragino Maru Gothic ProN","Hiragino 
 .navlink.on{font-weight:700}
 .navlink.on svg{fill:currentColor}
 .wrap{flex:1 1 600px;min-width:0;max-width:600px;background:var(--card);border-left:1px solid var(--line);border-right:1px solid var(--line)}
-.top{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--card) 95%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.top{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--card) 85%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
 .hd{display:flex;align-items:center;gap:12px;padding:10px 16px}
 .hd h1{margin:0;font-size:18px}
 .hd .tt{line-height:1.35}.hd .tt h1{font-size:16px}.hd .tt .sub{font-size:12px;color:var(--muted)}
@@ -64,14 +67,17 @@ h1,h2,.name,.brand-name,.pill{font-family:"Hiragino Maru Gothic ProN","Hiragino 
 .backbtn svg{width:20px;height:20px}
 .status{padding:2px 16px 10px;font-size:14px;color:var(--muted);border-bottom:1px solid var(--line)}
 .tabs{display:flex;overflow-x:auto;scrollbar-width:none}
-.tabs a{flex:1 0 auto;text-align:center;padding:10px 14px;color:var(--muted);font-weight:600;font-size:14px;border-bottom:3px solid transparent}
-.tabs a.on{color:var(--fg);border-color:var(--navy)}.tabs a:hover{background:var(--chip);text-decoration:none}
+.tabs a{position:relative;flex:1 0 auto;text-align:center;padding:14px 14px 13px;color:var(--muted);font-weight:500;font-size:15px}
+.tabs a::after{content:"";position:absolute;left:50%;bottom:0;transform:translateX(-50%);width:3.2em;max-width:70%;height:4px;border-radius:999px;background:transparent}
+.tabs a.on{color:var(--fg);font-weight:700}
+.tabs a.on::after{background:var(--sky)}
+.tabs a:hover{background:var(--hover);text-decoration:none}
 .post{display:flex;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);transition:background-color .2s}
 .post:hover{background:var(--hover)}
 .post.focus{background:color-mix(in srgb,var(--navy-soft) 45%,var(--card))}
 .av{flex:0 0 40px;width:40px;height:40px;border-radius:50%;display:block;overflow:hidden;background:var(--navy);color:#fff;font-weight:700;font-size:18px;line-height:40px;text-align:center}
 .av img{width:100%;height:100%;object-fit:cover;display:block}
-.av.lg{flex-basis:80px;width:80px;height:80px;font-size:40px;line-height:80px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.18)}
+.av.lg{flex:0 0 135px;width:135px;height:135px;font-size:64px;line-height:135px;border:4px solid var(--card)}
 .main{min-width:0;flex:1}
 .meta{display:flex;align-items:baseline;gap:4px;min-width:0;font-size:15px;line-height:20px;white-space:nowrap}
 .name{font-weight:700;color:var(--fg)}.handle,.time,.dot{color:var(--muted)}
@@ -88,7 +94,10 @@ h1,h2,.name,.brand-name,.pill{font-family:"Hiragino Maru Gothic ProN","Hiragino 
 figure{margin:12px 0 0}
 .phbtn{display:block;width:100%;padding:0;border:0;background:none;cursor:zoom-in}
 .phbtn img{display:block;width:100%;height:auto;border-radius:16px;border:1px solid var(--line);background:var(--chip)}
-.postvideo{display:block;width:100%;height:auto;border-radius:16px;border:1px solid var(--line);background:#000}
+.postvideo{display:block;width:100%;height:auto;border-radius:16px;border:1px solid var(--line);background:#000;cursor:pointer}
+.postvideo.portrait{width:min(320px,100%)}
+.vtime{position:absolute;left:10px;bottom:10px;z-index:2;border-radius:999px;background:rgba(0,0,0,.65);color:#fff;font-size:12px;font-weight:600;padding:2px 8px;pointer-events:none}
+.videowrap.has-alt .vtime{left:64px}
 .phwrap{position:relative}
 .altbtn{position:absolute;left:10px;bottom:10px;z-index:2;border:0;border-radius:6px;background:rgba(0,0,0,.65);color:#fff;font-size:12px;font-weight:700;letter-spacing:.04em;padding:3px 8px;cursor:pointer}
 .altpanel{position:absolute;left:0;right:0;bottom:0;z-index:1;background:rgba(0,0,0,.78);color:#fff;font-size:13px;line-height:1.6;padding:12px 14px 42px;border-radius:0 0 16px 16px;white-space:pre-wrap;word-break:break-word}
@@ -114,8 +123,16 @@ a.hashtag{font-weight:600}
 .tagbar b{color:var(--fg)}
 .tagbar .clear{margin-left:auto;display:inline-flex;align-items:center;gap:4px;padding:4px 12px;border-radius:999px;background:var(--chip);color:var(--fg);font-size:13px;font-weight:600;white-space:nowrap}
 .tagbar .clear:hover{text-decoration:none;background:var(--navy-soft)}
-.profile{padding:20px 16px;border-bottom:1px solid var(--line)}.profile .row{display:flex;gap:16px;align-items:center}
-.profile h2{margin:0;font-size:20px}.profile p{margin:10px 0 0;white-space:pre-wrap;font-size:14px}
+.cover{aspect-ratio:3/1;background:linear-gradient(135deg,var(--navy),var(--tartan))}
+.profile{padding:0 16px 16px;border-bottom:1px solid var(--line)}
+.profile .row{display:flex;gap:16px;align-items:flex-end;justify-content:space-between}
+.profile .av.lg{margin-top:-67px;position:relative;z-index:1}
+.profile h2{margin:8px 0 0;font-size:20px}.profile p{margin:10px 0 0;white-space:pre-wrap;font-size:15px;line-height:20px}
+.ptabs{display:flex;border-bottom:1px solid var(--line)}
+.ptabs a{position:relative;flex:1;text-align:center;padding:14px 8px 13px;color:var(--muted);font-weight:500;font-size:15px}
+.ptabs a::after{content:"";position:absolute;left:50%;bottom:0;transform:translateX(-50%);width:3.2em;max-width:70%;height:4px;border-radius:999px;background:transparent}
+.ptabs a.on{color:var(--fg);font-weight:700}.ptabs a.on::after{background:var(--sky)}
+.ptabs a:hover{background:var(--hover);text-decoration:none}
 .pmeta{margin-top:10px;font-size:14px;color:var(--muted);display:flex;align-items:center;gap:6px}
 .pmeta svg{width:16px;height:16px}
 .pstats{margin-top:6px;font-size:14px}.pstats b{color:var(--fg)}
@@ -127,7 +144,7 @@ a.hashtag{font-weight:600}
 .myprof .err{color:var(--tartan);font-weight:700}
 .btn{display:inline-flex;align-items:center;gap:6px;padding:6px 14px;border-radius:999px;border:1px solid var(--line);background:var(--chip);color:var(--fg);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
 .btn:hover{background:var(--navy-soft);text-decoration:none}
-.btn.primary{background:var(--navy);border-color:var(--navy);color:var(--card)}
+.btn.primary{background:var(--btn-bg);border-color:var(--btn-bg);color:var(--btn-fg)}
 .picker{padding:14px 16px;border-bottom:1px solid var(--line);font-size:14px}
 .picker p{margin:0 0 8px}
 .picker .err{color:var(--tartan);font-weight:700;margin:8px 0 0}
@@ -167,9 +184,45 @@ footer.site{padding:24px 16px 40px;text-align:center;font-size:12px;color:var(--
 .fab{display:grid;place-items:center;position:fixed;right:max(16px,env(safe-area-inset-right));bottom:calc(51px + 16px + env(safe-area-inset-bottom));z-index:21;width:56px;height:56px;border-radius:50%;background:var(--sky);color:#fff;box-shadow:0 2px 8px rgba(0,0,0,.2)}
 .fab svg{width:24px;height:24px}
 .fab:hover{text-decoration:none;filter:brightness(.92)}
+.av.lg{flex-basis:96px;width:96px;height:96px;font-size:48px;line-height:96px}
+.profile .av.lg{margin-top:-48px}
 main{padding-bottom:calc(58px + env(safe-area-inset-bottom))}
 footer.site{padding-bottom:calc(40px + 58px + env(safe-area-inset-bottom))}
 }
+
+.composer{display:flex;gap:12px;padding:12px 16px 8px;border-bottom:1px solid var(--line)}
+.composer .av{flex:0 0 40px}
+.composer .cbody{flex:1;min-width:0}
+.composer textarea{width:100%;border:0;resize:none;background:transparent;color:var(--fg);font:inherit;font-size:20px;line-height:1.4;padding:8px 0 4px;outline:none}
+.composer textarea::placeholder{color:var(--muted)}
+.composer .ctools{display:none;align-items:center;gap:2px;border-top:1px solid var(--line);padding-top:8px;margin-top:4px}
+.composer:focus-within .ctools,.composer.open .ctools{display:flex}
+.composer .ctool{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;color:var(--sky)}
+.composer .ctool:hover{background:var(--sky-soft);text-decoration:none}
+.composer .ctool svg{width:19px;height:19px}
+.composer .cpost{margin-left:auto;padding:7px 18px;border-radius:999px;border:0;background:var(--btn-bg);color:var(--btn-fg);font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+.composer .cpost:disabled{opacity:.45;cursor:default}
+.composer .cnotice{margin:8px 0 4px;font-size:13px;color:var(--muted);line-height:1.6}
+.newpill{position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:30;display:flex;align-items:center;gap:8px;padding:8px 16px;border:0;border-radius:999px;background:var(--sky);color:#fff;font:inherit;font-size:14px;font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.28);cursor:pointer;max-width:calc(100vw - 32px)}
+.newpill[hidden]{display:none}
+.newpill img{width:24px;height:24px;border-radius:50%;object-fit:cover}
+.newpill .nptext{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+button.navlink{border:0;background:none;font:inherit;cursor:pointer;text-align:left;width:100%}
+.mhead .themebtn{margin-left:auto}
+.themebtn{display:inline-flex;align-items:center;gap:6px;border:0;background:none;color:var(--fg);font:inherit;font-size:13px;font-weight:600;padding:8px 10px;border-radius:999px;cursor:pointer}
+.themebtn:hover{background:var(--hover)}
+.themebtn svg{width:19px;height:19px}
+.lb-acts{position:absolute;left:0;right:0;bottom:0;z-index:3;display:flex;justify-content:center;padding:28px 16px 10px;background:linear-gradient(transparent,rgba(0,0,0,.55));pointer-events:none}
+.lb-acts .acts{margin:0;gap:36px;color:#fff;pointer-events:auto}
+.lb-acts .act{color:#fff}
+.lb-nav{position:fixed;top:50%;transform:translateY(-50%);z-index:60;width:40px;height:40px;border-radius:50%;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:22px;line-height:1;cursor:pointer;display:grid;place-items:center;padding:0}
+.lb-prev{left:12px}.lb-next{right:12px}
+@media (min-width:821px){.lb-next{right:392px}}
+.lb-panel-toggle{position:fixed;top:12px;right:12px;z-index:60;width:40px;height:40px;border-radius:50%;border:0;background:rgba(0,0,0,.6);color:#fff;cursor:pointer;display:grid;place-items:center;padding:0}
+.lb-panel-toggle svg{width:20px;height:20px}
+.lb.nopanel .lb-panel{display:none}
+.lb.nopanel .lb-next{right:12px}
+@media (max-width:820px){.lb-panel-toggle{display:none}.lb-nav{top:38%}}
 .lb{position:fixed;inset:0;z-index:50;background:#000;display:flex}
 .lb-x{position:fixed;top:12px;left:12px;z-index:60;width:40px;height:40px;border-radius:50%;border:0;background:rgba(0,0,0,.6);color:#fff;display:grid;place-items:center;cursor:pointer;padding:0}
 .lb-x svg{width:20px;height:20px}
@@ -191,28 +244,151 @@ footer.site{padding-bottom:calc(40px + 58px + env(safe-area-inset-bottom))}
 }
 `;
 export const LOGO_PNG = Uint8Array.from(atob(LOGO_PNG_B64), (c) => c.charCodeAt(0));
-// /app.js — 写真のライトボックスと ALT ボタン（altパネルの開閉）
+// /theme.js — 表示テーマ（ライト/ダーク/システム）。描画前に data-theme を付けてちらつきを防ぐ
+export const THEME_JS = `
+(function(){
+  try {
+    var v = window.localStorage.getItem('homyutter_theme');
+    if (v === 'light' || v === 'dark') document.documentElement.setAttribute('data-theme', v);
+  } catch (e) {}
+})();
+`;
+// /app.js — ライトボックス（前/次・下部アクション・パネル開閉）、ALT、動画のミュート自動再生、
+// 新着ピル、テーマ切替、投稿作成ボックスの導線
 export const LIGHTBOX_JS = `
 (function(){
   var CLOSE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+  var PANEL_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M15 5v14"/></svg>';
+
+  // ---- テーマ切替（システム → ライト → ダーク） ----
+  var THEME_KEY = 'homyutter_theme';
+  var THEME_LABEL = { system: '表示: システム', light: '表示: ライト', dark: '表示: ダーク' };
+  function themePref(){
+    try { var v = window.localStorage.getItem(THEME_KEY); return (v === 'light' || v === 'dark') ? v : 'system'; }
+    catch (e) { return 'system'; }
+  }
+  function applyTheme(pref){
+    if (pref === 'light' || pref === 'dark') document.documentElement.setAttribute('data-theme', pref);
+    else document.documentElement.removeAttribute('data-theme');
+    try {
+      if (pref === 'system') window.localStorage.removeItem(THEME_KEY);
+      else window.localStorage.setItem(THEME_KEY, pref);
+    } catch (e) {}
+    var btns = document.querySelectorAll('[data-theme-toggle]');
+    for (var i = 0; i < btns.length; i++) {
+      var lab = btns[i].querySelector('[data-theme-label]');
+      if (lab) lab.textContent = THEME_LABEL[pref];
+      btns[i].setAttribute('aria-label', THEME_LABEL[pref] + '（押すと切り替え）');
+    }
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      var dark = pref === 'dark' || (pref === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      meta.setAttribute('content', dark ? '#000000' : '#ffffff');
+    }
+  }
+  applyTheme(themePref());
+  document.addEventListener('click', function(ev){
+    var t = ev.target;
+    var tb = t && t.closest ? t.closest('[data-theme-toggle]') : null;
+    if (!tb) return;
+    var cur = themePref();
+    applyTheme(cur === 'system' ? 'light' : cur === 'light' ? 'dark' : 'system');
+  });
+
+  // ---- 動画: ミュート自動再生 + 残り時間ピル、クリックで音声+コントロール ----
+  var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var saveData = !!(navigator.connection && navigator.connection.saveData);
+  function fmtRemain(sec){
+    if (!isFinite(sec) || sec < 0) sec = 0;
+    var m = Math.floor(sec / 60), ss = Math.floor(sec % 60);
+    return m + ':' + (ss < 10 ? '0' : '') + ss;
+  }
+  var videos = document.querySelectorAll('video.postvideo');
+  for (var vi = 0; vi < videos.length; vi++) (function(v){
+    v.muted = true; v.loop = true;
+    v.removeAttribute('controls');
+    var wrap = v.closest('.videowrap');
+    var pill = wrap ? wrap.querySelector('.vtime') : null;
+    function upd(){
+      if (v.videoHeight > v.videoWidth) v.classList.add('portrait');
+      if (pill && isFinite(v.duration)) { pill.textContent = fmtRemain(v.duration - v.currentTime); pill.hidden = false; }
+    }
+    v.addEventListener('loadedmetadata', upd);
+    v.addEventListener('timeupdate', upd);
+    v.addEventListener('click', function(){
+      if (v.dataset.activated === '1') return;
+      v.dataset.activated = '1';
+      v.muted = false; v.loop = false; v.controls = true;
+      if (pill) pill.hidden = true;
+      var pr = v.play(); if (pr && pr.catch) pr.catch(function(){});
+    });
+  })(videos[vi]);
+  if ('IntersectionObserver' in window && !reduceMotion && !saveData) {
+    var vio = new IntersectionObserver(function(entries){
+      entries.forEach(function(en){
+        var v = en.target;
+        if (v.dataset.activated === '1') return;
+        if (en.isIntersecting) { var pr = v.play(); if (pr && pr.catch) pr.catch(function(){}); }
+        else v.pause();
+      });
+    }, { threshold: 0.5 });
+    for (var vj = 0; vj < videos.length; vj++) vio.observe(videos[vj]);
+  }
+
+  // ---- 新着ピル（タイムラインのみ。自動で押し下げない） ----
+  var pillEl = document.querySelector('.newpill');
+  if (pillEl) {
+    var latestId = parseInt(pillEl.getAttribute('data-latest-id') || '0', 10) || 0;
+    var kind = pillEl.getAttribute('data-kind') || '';
+    var checkNew = function(){
+      if (document.hidden || !latestId) return;
+      var url = '/api/timeline?limit=1' + (kind ? '&kind=' + encodeURIComponent(kind) : '');
+      fetch(url, { headers: { accept: 'application/json' }, credentials: 'same-origin' })
+        .then(function(r){ return r.ok ? r.json() : null; })
+        .then(function(d){
+          var post = d && d.posts && d.posts[0];
+          if (!post || !(post.id > latestId)) return;
+          var name = post.author && post.author.display_name ? post.author.display_name : '新しい投稿';
+          var txt = pillEl.querySelector('.nptext');
+          if (txt) txt.textContent = name + 'さんがポストしました';
+          var av = post.author && post.author.avatar_image_url;
+          var img = pillEl.querySelector('img');
+          if (img) { if (av) { img.src = av; img.hidden = false; } else img.hidden = true; }
+          pillEl.hidden = false;
+        })
+        .catch(function(){});
+    };
+    setInterval(checkNew, 60000);
+    document.addEventListener('visibilitychange', function(){ if (!document.hidden) checkNew(); });
+    pillEl.addEventListener('click', function(){ window.scrollTo(0, 0); location.reload(); });
+  }
+
+  // ---- 投稿作成ボックス（見た目+接続導線。ブラウザから直接投稿はしない） ----
+  var composer = document.querySelector('.composer');
+  if (composer) {
+    var ta = composer.querySelector('textarea');
+    var postBtn = composer.querySelector('.cpost');
+    var notice = composer.querySelector('.cnotice');
+    if (ta && postBtn) ta.addEventListener('input', function(){
+      postBtn.disabled = !ta.value.trim();
+      composer.classList.add('open');
+    });
+    if (postBtn) postBtn.addEventListener('click', function(){
+      if (notice) notice.hidden = false;
+    });
+  }
+
+  // ---- ライトボックス ----
   function closeLb(ov, origin){
     if(!ov) return;
     ov.remove();
     document.body.style.overflow = '';
-    document.removeEventListener('keydown', ov._esc, true);
+    document.removeEventListener('keydown', ov._keys, true);
     if(origin && origin.focus) origin.focus();
   }
   function openLb(btn){
-    var art = btn.closest('article.post');
-    if(!art) return;
-    var main = art.querySelector('.main');
-    if(!main) return;
-    var clone = main.cloneNode(true);
-    var fig = clone.querySelector('figure');
-    if(fig) fig.remove();
-    var av = art.querySelector('.av');
-    var meta = clone.querySelector('.meta');
-    if(av && meta){ var avc = av.cloneNode(true); meta.insertBefore(avc, meta.firstChild); }
+    var btns = Array.prototype.slice.call(document.querySelectorAll('.phbtn'));
+    var idx = btns.indexOf(btn);
     var ov = document.createElement('div');
     ov.className = 'lb';
     ov.setAttribute('role', 'dialog');
@@ -221,35 +397,80 @@ export const LIGHTBOX_JS = `
     var x = document.createElement('button');
     x.type = 'button'; x.className = 'lb-x'; x.setAttribute('aria-label', '閉じる');
     x.innerHTML = CLOSE_SVG;
+    var toggle = document.createElement('button');
+    toggle.type = 'button'; toggle.className = 'lb-panel-toggle'; toggle.setAttribute('aria-label', '詳細パネルの表示切り替え');
+    toggle.innerHTML = PANEL_SVG;
+    var prev = document.createElement('button');
+    prev.type = 'button'; prev.className = 'lb-nav lb-prev'; prev.setAttribute('aria-label', '前の写真'); prev.textContent = '\\u2039';
+    var next = document.createElement('button');
+    next.type = 'button'; next.className = 'lb-nav lb-next'; next.setAttribute('aria-label', '次の写真'); next.textContent = '\\u203A';
     var imgWrap = document.createElement('div');
     imgWrap.className = 'lb-img';
-    var img = document.createElement('img');
-    var srcImg = btn.querySelector('img');
-    img.src = btn.getAttribute('data-full') || (srcImg ? srcImg.src : '');
-    img.alt = srcImg ? (srcImg.alt || '') : '';
-    imgWrap.appendChild(img);
-    var altText = srcImg ? (srcImg.getAttribute('alt') || '').trim() : '';
-    if(altText){
-      var lab = document.createElement('button');
-      lab.type = 'button'; lab.className = 'altbtn';
-      lab.setAttribute('aria-expanded', 'false');
-      lab.setAttribute('aria-label', '画像の説明を表示');
-      lab.textContent = 'ALT';
-      var lap = document.createElement('div');
-      lap.className = 'altpanel'; lap.hidden = true;
-      lap.textContent = altText;
-      imgWrap.appendChild(lab); imgWrap.appendChild(lap);
-    }
     var panel = document.createElement('div');
     panel.className = 'lb-panel';
-    panel.appendChild(clone);
-    ov.appendChild(x); ov.appendChild(imgWrap); ov.appendChild(panel);
+    ov.appendChild(x); ov.appendChild(toggle); ov.appendChild(prev); ov.appendChild(next);
+    ov.appendChild(imgWrap); ov.appendChild(panel);
     document.body.appendChild(ov);
     document.body.style.overflow = 'hidden';
-    var esc = function(ev){ if(ev.key === 'Escape') closeLb(ov, btn); };
-    ov._esc = esc;
-    document.addEventListener('keydown', esc, true);
+
+    function render(cur){
+      var art = cur.closest('article.post');
+      var main = art ? art.querySelector('.main') : null;
+      imgWrap.innerHTML = '';
+      panel.innerHTML = '';
+      var img = document.createElement('img');
+      var srcImg = cur.querySelector('img');
+      img.src = cur.getAttribute('data-full') || (srcImg ? srcImg.src : '');
+      img.alt = srcImg ? (srcImg.alt || '') : '';
+      imgWrap.appendChild(img);
+      var altText = srcImg ? (srcImg.getAttribute('alt') || '').trim() : '';
+      if(altText){
+        var lab = document.createElement('button');
+        lab.type = 'button'; lab.className = 'altbtn';
+        lab.setAttribute('aria-expanded', 'false');
+        lab.setAttribute('aria-label', '画像の説明を表示');
+        lab.textContent = 'ALT';
+        var lap = document.createElement('div');
+        lap.className = 'altpanel'; lap.hidden = true;
+        lap.textContent = altText;
+        imgWrap.appendChild(lab); imgWrap.appendChild(lap);
+      }
+      if (main) {
+        var acts = main.querySelector('.acts');
+        if (acts) {
+          var bar = document.createElement('div');
+          bar.className = 'lb-acts';
+          bar.appendChild(acts.cloneNode(true));
+          imgWrap.appendChild(bar);
+        }
+        var clone = main.cloneNode(true);
+        var fig = clone.querySelector('figure');
+        if(fig) fig.remove();
+        var av = art.querySelector('.av');
+        var meta = clone.querySelector('.meta');
+        if(av && meta){ var avc = av.cloneNode(true); meta.insertBefore(avc, meta.firstChild); }
+        panel.appendChild(clone);
+      }
+      prev.hidden = idx <= 0;
+      next.hidden = idx >= btns.length - 1;
+    }
+    render(btn);
+    function nav(d){
+      var n = idx + d;
+      if (n < 0 || n >= btns.length) return;
+      idx = n; render(btns[idx]);
+    }
+    var keys = function(ev){
+      if(ev.key === 'Escape') closeLb(ov, btn);
+      else if(ev.key === 'ArrowLeft') nav(-1);
+      else if(ev.key === 'ArrowRight') nav(1);
+    };
+    ov._keys = keys;
+    document.addEventListener('keydown', keys, true);
     x.addEventListener('click', function(){ closeLb(ov, btn); });
+    toggle.addEventListener('click', function(){ ov.classList.toggle('nopanel'); });
+    prev.addEventListener('click', function(){ nav(-1); });
+    next.addEventListener('click', function(){ nav(1); });
     imgWrap.addEventListener('click', function(ev){ if(ev.target === imgWrap) closeLb(ov, btn); });
     var startY = 0, startTop = 0;
     ov.addEventListener('touchstart', function(ev){ startY = ev.touches[0].clientY; startTop = ov.scrollTop; }, {passive:true});
@@ -452,7 +673,7 @@ ${avatar(p)}
   ${p.kind === "murmur" ? `<span class="pill murmur">つぶやき</span>` : ""}
   ${dish ? `<div class="dish">${dish}</div>` : ""}
   ${p.image_key ? `<figure class="phwrap"><button type="button" class="phbtn" data-full="/img/${escapeHtml(p.image_key)}" aria-label="写真を大きく表示"><img src="/img/${escapeHtml(p.image_key)}" alt="${escapeHtml(p.image_alt ?? "")}" loading="lazy" decoding="async"></button>${p.image_alt ? `<button type="button" class="altbtn" aria-expanded="false" aria-label="画像の説明を表示">ALT</button><div class="altpanel" hidden>${escapeHtml(p.image_alt)}</div>` : ""}</figure>` : ""}
-  ${p.video_key ? `<figure class="phwrap"><video class="postvideo" controls preload="metadata" playsinline src="/video/${escapeHtml(p.video_key)}" aria-label="${escapeHtml(p.video_alt ?? "動画")}"></video>${p.video_alt ? `<button type="button" class="altbtn" aria-expanded="false" aria-label="動画の説明を表示">ALT</button><div class="altpanel" hidden>${escapeHtml(p.video_alt)}</div>` : ""}</figure>` : ""}
+  ${p.video_key ? `<figure class="phwrap videowrap${p.video_alt ? " has-alt" : ""}"><video class="postvideo" controls preload="metadata" playsinline muted loop src="/video/${escapeHtml(p.video_key)}" aria-label="${escapeHtml(p.video_alt ?? "動画")}"></video><span class="vtime" hidden></span>${p.video_alt ? `<button type="button" class="altbtn" aria-expanded="false" aria-label="動画の説明を表示">ALT</button><div class="altpanel" hidden>${escapeHtml(p.video_alt)}</div>` : ""}</figure>` : ""}
   ${tags ? `<div class="placeinfo">${tags}</div>` : ""}
   <div class="acts"><a class="act reply" href="/p/${p.id}" title="返信"><span class="ic">${ICON.reply}</span>${countHtml(p.reply_count)}</a><span class="act like" title="いいね"><span class="ic">${ICON.heart}</span>${countHtml(p.like_count)}</span>${infoLink}</div>
 </div>
@@ -464,6 +685,7 @@ function navHtml(active: "home" | "profile" | null): { side: string; bar: string
   <a class="navlink${active === "home" ? " on" : ""}" href="/">${ICON.home}<span>ホーム</span></a>
   <a class="navlink${active === "profile" ? " on" : ""}" href="/profile">${ICON.user}<span>プロフィール</span></a>
   <a class="navlink" href="/admin">${ICON.gear}<span>管理</span></a>
+  <button type="button" class="navlink" data-theme-toggle>${ICON.sun}<span data-theme-label>表示: システム</span></button>
 </aside>`;
   const bar = `<nav class="tabbar">
   <a class="${active === "home" ? "on" : ""}" href="/">${ICON.home}<span>ホーム</span></a>
@@ -502,17 +724,18 @@ ${noindex ? '<meta name="robots" content="noindex,nofollow">' : ""}
 <meta property="og:title" content="${title}">
 <meta property="og:description" content="${escapeHtml(opts.description ?? env.SITE_DESCRIPTION)}">
 <meta property="og:type" content="website">
-<meta name="theme-color" content="#26355f">
+<meta name="theme-color" content="#ffffff">
+<script src="/theme.js"></script>
 <link rel="icon" href="/logo.png" type="image/png">
 <link rel="apple-touch-icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=9">
+<link rel="stylesheet" href="/style.css?v=10">
 <link rel="alternate" type="application/atom+xml" title="${site}" href="/feed.xml">
 </head>
 <body>
 <div class="shell">
 ${nav.side}
 <div class="wrap">
-<div class="mhead"><a href="/"><img src="/logo.png" alt="" width="32" height="32">ほみゅったー</a></div>
+<div class="mhead"><a href="/"><img src="/logo.png" alt="" width="32" height="32">ほみゅったー</a><button type="button" class="themebtn" data-theme-toggle>${ICON.sun}<span data-theme-label>表示: システム</span></button></div>
 <header class="top">
   ${opts.header ?? ""}
   ${tabs}
@@ -524,16 +747,30 @@ ${opts.body}
 </div>
 </div>
 ${nav.bar}
-<script src="/app.js?v=3" defer></script>
+<script src="/app.js?v=4" defer></script>
 ${opts.myProfileScript ? '<script src="/profile.js?v=1" defer></script>\n' : ""}
 </body>
 </html>`;
+}
+function composerHtml(): string {
+  // 投稿は MCP（接続トークン）前提の設計。ブラウザからは投稿できないので、
+  // X 式の作成ボックスの見た目 + 接続案内への導線として置く（無認証の投稿口は開けない）
+  return `<section class="composer" id="composer" aria-label="投稿について">
+<span class="av" aria-hidden="true"><img src="/logo.png" alt=""></span>
+<div class="cbody">
+<textarea rows="1" maxlength="1000" placeholder="いまどうしてる？" aria-label="投稿の下書き（投稿はMuseの接続から）"></textarea>
+<div class="ctools"><a class="ctool" href="/about" title="画像・動画の添付はMCP接続から" aria-label="画像・動画の添付について">${ICON.img}</a><button type="button" class="cpost" disabled>ポストする</button></div>
+<p class="cnotice" hidden>ほみゅったーへの投稿は、Museが接続トークンでMCP接続して行います。ブラウザからは投稿できません。参加のしかたは<a href="/about">このサイトについて</a>を見てね。</p>
+</div>
+</section>`;
 }
 export function timelinePage(env: Env, posts: PostRow[], kind: string, pageSize: number): string {
   const now = Date.now();
   const list = posts.length ? posts.map((p) => postCard(p, { now })).join("\n") : `<div class="empty">まだ投稿がありません 🍙</div>`;
   const more = posts.length === pageSize ? `<a class="more" href="/?${kind ? `kind=${encodeURIComponent(kind)}&` : ""}before=${posts[posts.length - 1].id}">もっと見る</a>` : "";
-  return layout(env, { tab: kind, nav: "home", body: list + more });
+  const latest = posts[0]?.id ?? 0;
+  const pill = latest ? `<button type="button" class="newpill" data-latest-id="${latest}" data-kind="${escapeHtml(kind)}" hidden><span aria-hidden="true">↑</span><img alt="" hidden><span class="nptext">新しいポストがあります</span></button>` : "";
+  return layout(env, { tab: kind, nav: "home", body: composerHtml() + pill + list + more });
 }
 /** ハッシュタグの絞り込み表示（/tag/<タグ>）。total はページに関係ない総件数 */
 export function tagPage(env: Env, tag: string, posts: PostRow[], total: number, hasMore: boolean): string {
@@ -563,17 +800,28 @@ export function postPage(env: Env, post: PostRow, parent: PostRow | null, replie
     body
   });
 }
-export function profilePage(env: Env, account: Account, posts: PostRow[], count: number, places: number, pageSize: number): string {
+export type ProfileTab = "posts" | "replies" | "media";
+export function profilePage(env: Env, account: Account, posts: PostRow[], count: number, places: number, pageSize: number, tab: ProfileTab = "posts"): string {
   const now = Date.now();
   const header = `<div class="hd"><a class="backbtn" href="/" aria-label="戻る">${ICON.back}</a><div class="tt"><h1>${escapeHtml(account.display_name)}</h1><div class="sub">${count} ポスト</div></div></div>`;
   const ymParts = new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", year: "numeric", month: "numeric" }).formatToParts(new Date(account.created_at));
   const ym = (t: string) => ymParts.find((x) => x.type === t)?.value ?? "";
   const since = `${ym("year")}年${ym("month")}月`;
-  const headerBlock = `<section class="profile"><div class="row">${avatar(account, "av lg")}<div><h2>${escapeHtml(account.display_name)}</h2><div class="handle">@${escapeHtml(account.handle)}${account.role === "guest" ? " · ゲストMuse" : ""}</div></div></div>
+  const coverColor = account.color && /^#[0-9a-fA-F]{3,8}$/.test(account.color) ? account.color : null;
+  const coverStyle = coverColor ? ` style="background:linear-gradient(135deg,${coverColor},var(--tartan))"` : "";
+  const ptabs: Array<{ key: ProfileTab; label: string }> = [
+    { key: "posts", label: "ポスト" },
+    { key: "replies", label: "返信" },
+    { key: "media", label: "メディア" }
+  ];
+  const headerBlock = `<div class="cover" aria-hidden="true"${coverStyle}></div><section class="profile"><div class="row">${avatar(account, "av lg")}</div>
+<h2>${escapeHtml(account.display_name)}</h2><div class="handle">@${escapeHtml(account.handle)}${account.role === "guest" ? " · ゲストMuse" : ""}</div>
 ${account.bio ? `<p>${linkify(account.bio)}</p>` : ""}<div class="pmeta">${ICON.cal}<span>${since}から投稿中</span></div><div class="pstats"><b>${count}</b> ポスト ・ 行った場所 <b>${places}</b> か所</div>
-${myProfileControl(account.handle)}</section>`;
-  const list = posts.length ? posts.map((p) => postCard(p, { now })).join("\n") : `<div class="empty">まだ投稿がありません</div>`;
-  const more = posts.length === pageSize ? `<a class="more" href="/u/${escapeHtml(account.handle)}?before=${posts[posts.length - 1].id}">もっと見る</a>` : "";
+${myProfileControl(account.handle)}</section>
+<nav class="ptabs">${ptabs.map((t) => `<a href="/u/${escapeHtml(account.handle)}${t.key === "posts" ? "" : `?tab=${t.key}`}"${tab === t.key ? ' class="on" aria-current="page"' : ""}>${t.label}</a>`).join("")}</nav>`;
+  const emptyMsg = tab === "replies" ? "まだ返信がありません" : tab === "media" ? "まだメディアつきの投稿がありません" : "まだ投稿がありません";
+  const list = posts.length ? posts.map((p) => postCard(p, { now })).join("\n") : `<div class="empty">${emptyMsg}</div>`;
+  const more = posts.length === pageSize ? `<a class="more" href="/u/${escapeHtml(account.handle)}?${tab === "posts" ? "" : `tab=${tab}&`}before=${posts[posts.length - 1].id}">もっと見る</a>` : "";
   return layout(env, { title: account.display_name, description: account.bio || undefined, tab: null, nav: "profile", header, body: headerBlock + list + more, myProfileScript: true });
 }
 /**
