@@ -667,13 +667,13 @@ try {
     !/\.tabbar\{[^}]*backdrop-filter/.test(css) &&
     css.includes("main{padding-bottom:calc(58px + env(safe-area-inset-bottom))}") &&
     css.includes("footer.site{padding-bottom:calc(40px + 58px + env(safe-area-inset-bottom))}"));
-  check("viewport-fit=cover と style.css?v=12 / app.js?v=5", home.includes('content="width=device-width,initial-scale=1,viewport-fit=cover"') && home.includes('/style.css?v=12') && home.includes('/app.js?v=5') && !home.includes('/style.css?v=11') && !home.includes('/app.js?v=4'));
+  check("viewport-fit=cover と style.css?v=12 / app.js?v=6", home.includes('content="width=device-width,initial-scale=1,viewport-fit=cover"') && home.includes('/style.css?v=12') && home.includes('/app.js?v=6') && !home.includes('/style.css?v=11') && !home.includes('/app.js?v=5'));
   check("app.js: ライトボックスにも ALT ボタン（alt があるときだけ）", /var altText = [^;]*getAttribute\('alt'\)[^;]*;\s*if\(altText\)\{[\s\S]*?lab\.className = 'altbtn';[\s\S]*?setAttribute\('aria-expanded', 'false'\)[\s\S]*?setAttribute\('aria-label', '画像の説明を表示'\)[\s\S]*?lap\.className = 'altpanel'; lap\.hidden = true;[\s\S]*?lap\.textContent = altText;[\s\S]*?imgWrap\.appendChild\(lab\); imgWrap\.appendChild\(lap\);/.test(appJs));
   check("app.js: 黒背景・画像のクリックでは閉じない（imgWrap/img にクリックで閉じる処理なし）",
     !appJs.includes("ev.target === imgWrap") && !/imgWrap\.addEventListener\('click'/.test(appJs) && !/img\.addEventListener\('click'/.test(appJs));
-  check("app.js: 閉じるのは × / ← / Esc / 下スワイプ", appJs.includes("x.addEventListener('click', function(){ closeLb(); });") &&
+  check("app.js: 閉じるのは × / ← / Esc / 上下スワイプ", appJs.includes("x.addEventListener('click', function(){ closeLb(); });") &&
     appJs.includes("back.addEventListener('click', function(){ closeLb(); });") && /ev\.key === 'Escape'\)[^\n]*closeLb\(\)/.test(appJs) &&
-    appJs.includes("else if (dy > 90 && dy > Math.abs(dx)) closeLb();"));
+    appJs.includes("else if (Math.abs(dy) > 90 && Math.abs(dy) > Math.abs(dx)) closeLb();"));
   check("style.css: ライトボックスの ALT は既存の .altbtn/.altpanel を流用", css.includes(".lb-img{flex:1;min-width:0;display:grid;place-items:center;position:relative}") && css.includes(".lb-img .altpanel{"));
   check("X式UI: カード骨格（40pxアバター/12px間隔/15px本文/区切り線/ホバー色）",
     css.includes(".post{display:flex;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line)") &&

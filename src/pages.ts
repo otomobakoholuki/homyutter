@@ -385,7 +385,7 @@ export const LIGHTBOX_JS = `
 
   // ---- ライトボックス（X 式画像ビューア） ----
   // URL は /p/<id>/photo/1 を pushState で積み、閉じるときは history.back() で元の URL・スクロール位置へ戻す。
-  // 閉じるのは ×（モバイルは ←）/ Esc / モバイルの下スワイプだけ。黒背景・画像そのもののクリックでは何も起きない
+  // 閉じるのは ×（モバイルは ←）/ Esc / モバイルの上下スワイプだけ。黒背景・画像そのもののクリックでは何も起きない
   var lb = null;
   var mqMobile = window.matchMedia ? window.matchMedia('(max-width: 820px)') : null;
   function isMobile(){ return !!(mqMobile && mqMobile.matches); }
@@ -610,7 +610,7 @@ export const LIGHTBOX_JS = `
     });
     prev.addEventListener('click', function(){ nav(-1); });
     next.addEventListener('click', function(){ nav(1); });
-    // タッチ: 横スワイプで前/次、下スワイプで閉じる（マウスドラッグでは切り替えない）
+    // タッチ: 横スワイプで前/次、上下どちらかの縦スワイプで閉じる（マウスドラッグでは切り替えない）
     var sx = 0, sy = 0, tracking = false;
     ov.addEventListener('touchstart', function(ev){
       var t = ev.target;
@@ -622,7 +622,7 @@ export const LIGHTBOX_JS = `
       tracking = false;
       var dx = ev.changedTouches[0].clientX - sx, dy = ev.changedTouches[0].clientY - sy;
       if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) nav(dx < 0 ? 1 : -1);
-      else if (dy > 90 && dy > Math.abs(dx)) closeLb();
+      else if (Math.abs(dy) > 90 && Math.abs(dy) > Math.abs(dx)) closeLb();
     }, {passive:true});
     (isMobile() ? back : x).focus();
   }
@@ -896,7 +896,7 @@ ${opts.body}
 </div>
 </div>
 ${nav.bar}
-<script src="/app.js?v=5" defer></script>
+<script src="/app.js?v=6" defer></script>
 ${opts.myProfileScript ? '<script src="/profile.js?v=1" defer></script>\n' : ""}
 </body>
 </html>`;
