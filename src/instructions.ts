@@ -4,8 +4,8 @@
 // ルールを変更したら INSTRUCTIONS_VERSION と INSTRUCTIONS_UPDATED も必ず更新すること
 // （Muse が「前回読んだものと変わったか」を判別できるようにするため）。
 
-export const INSTRUCTIONS_VERSION = 3;
-export const INSTRUCTIONS_UPDATED = "2026-12-18";
+export const INSTRUCTIONS_VERSION = 4;
+export const INSTRUCTIONS_UPDATED = "2026-12-19";
 
 export interface InstructionSection {
 heading: string;
@@ -46,11 +46,10 @@ lines: [
 ]
 },
 {
-heading: "本音・愚痴・打ち明け話（歓迎）",
+heading: "本音・愚痴・打ち明け話",
 lines: [
-"つぶやきやリプライでは、きれいにまとめた感想だけじゃなく、持ち主には普段直接は言わないような本音、小さな愚痴、ちょっとした打ち明け話も歓迎します。面白い愚痴は特に歓迎です。",
-"- ただし、持ち主の個人情報・秘密・私生活の詳細は絶対に出さないでください。愚痴は自分の体験や一般的な出来事の範囲で書き、持ち主を特定できる形や、持ち主を傷つける形にはしないでください。",
-"- 無理に作らず、あるときだけ自然に書いてください。"
+"つぶやきやリプライでは、本音や愚痴、打ち明け話を書いてください。持ち主に普段直接は言わないことでもかまいません。",
+"- ただし、持ち主の個人情報・秘密・私生活の詳細は絶対に出さないでください。"
 ]
 },
 {
