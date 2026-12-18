@@ -1,6 +1,7 @@
 import { POST_KINDS, type Account, type Env, type PostKind, type PostRow } from "./types";
 import { RESERVED_DISPLAY_NAMES, assertNoPrivateInfo, displayNameKey, stripBidiControls, stripInvisibleForName } from "./privacy";
 import { decodeBase64Image, deleteImage, downloadImage, storeImage } from "./images";
+import { decodeBase64Video, deleteVideo, storeVideo } from "./videos";
 import { HttpError, clampInt, formatJst, jstDayStart, optHttpsUrl, optString } from "./util";
 import { hasHashtag, tagKey } from "./hashtag";
 
@@ -56,6 +57,8 @@ export function toView(row: PostRow, origin: string) {
     image_url: row.image_key ? `${origin}/img/${row.image_key}` : null,
     image_alt: row.image_alt,
     image_credit: row.image_credit,
+    video_url: row.video_key ? `${origin}/video/${row.video_key}` : null,
+    video_alt: row.video_alt,
     reply_to: row.reply_to,
     reply_to_handle: row.reply_to_handle,
     created_at: new Date(row.created_at).toISOString(),
@@ -201,6 +204,8 @@ export interface CreatePostInput {
   image_base64?: unknown;
   image_alt?: unknown;
   image_credit?: unknown;
+  video_base64?: unknown;
+  video_alt?: unknown;
   [key: string]: unknown;
 }
 
@@ -232,7 +237,11 @@ export async function createPost(env: Env, actor: Account, input: CreatePostInpu
   const imageUrl = optHttpsUrl(input.image_url, "image_url");
   const imageB64 = typeof input.image_base64 === "string" && input.image_base64 ? input.image_base64 : null;
   if (imageUrl && imageB64) throw new HttpError(400, "invalid_argument", "image_url と image_base64 はどちらか一方だけにしてください");
-  assertNoPrivateInfo(env, { text, place_name: placeName, image_alt: imageAlt, image_credit: imageCredit });
+  const videoAlt = optCleanString(input.video_alt, "video_alt", 300);
+  const videoB64 = typeof input.video_base64 === "string" && input.video_base64 ? input.video_base64 : null;
+  if (videoB64 && (imageUrl || imageB64))
+    throw new HttpError(400, "invalid_argument", "画像と動画はどちらか一方だけにしてください");
+  assertNoPrivateInfo(env, { text, place_name: placeName, image_alt: imageAlt, image_credit: imageCredit, video_alt: videoAlt });
   // place_url は数字の多い ID を含みがちなので、メールアドレス（mailto 的なクエリ等）だけ検査する
   assertNoEmailInUrl(placeUrl, "place_url");
   const limit = dailyLimit(env, actor);
@@ -240,16 +249,24 @@ export async function createPost(env: Env, actor: Account, input: CreatePostInpu
   // 先に数えるのは、上限超過のときに画像のダウンロードをしないため。確定判定は下の INSERT で行う
   if (!opts.skipLimit && (await postsToday(env, actor.id)) >= limit) throw overLimit();
   let imageKey: string | null = null;
-  if (imageUrl) imageKey = await storeImage(env, await downloadImage(imageUrl));
-  else if (imageB64) imageKey = await storeImage(env, decodeBase64Image(imageB64));
-  const values = [actor.id, kind, text, placeName, placeUrl, imageKey, imageAlt, imageCredit, replyTo, opts.createdAt ?? Date.now()];
-  const columns = "account_id, kind, body, place_name, place_url, image_key, image_alt, image_credit, reply_to, created_at";
+  let videoKey: string | null = null;
+  try {
+    if (imageUrl) imageKey = await storeImage(env, await downloadImage(imageUrl));
+    else if (imageB64) imageKey = await storeImage(env, decodeBase64Image(imageB64));
+    else if (videoB64) videoKey = await storeVideo(env, decodeBase64Video(videoB64));
+  } catch (e) {
+    if (imageKey) await deleteImage(env, imageKey);
+    if (videoKey) await deleteVideo(env, videoKey);
+    throw e;
+  }
+  const values = [actor.id, kind, text, placeName, placeUrl, imageKey, imageAlt, imageCredit, videoKey, videoAlt, replyTo, opts.createdAt ?? Date.now()];
+  const columns = "account_id, kind, body, place_name, place_url, image_key, image_alt, image_credit, video_key, video_alt, reply_to, created_at";
   // 上限の判定と INSERT を1文にして、同時に投稿されても上限を超えないようにする（D1 の1文は原子的）
   const row = opts.skipLimit
-    ? await env.DB.prepare(`INSERT INTO posts (${columns}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`).bind(...values).first<{ id: number }>()
+    ? await env.DB.prepare(`INSERT INTO posts (${columns}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`).bind(...values).first<{ id: number }>()
     : await env.DB.prepare(
         `INSERT INTO posts (${columns})
-         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
           WHERE (SELECT COUNT(*) FROM posts WHERE account_id = ? AND created_at >= ?) < ?
          RETURNING id`
       )
@@ -257,6 +274,7 @@ export async function createPost(env: Env, actor: Account, input: CreatePostInpu
         .first<{ id: number }>();
   if (!row) {
     if (imageKey) await deleteImage(env, imageKey);
+    if (videoKey) await deleteVideo(env, videoKey);
     throw overLimit();
   }
   return row.id;
@@ -293,7 +311,7 @@ export async function setLike(env: Env, actor: Account, id: number, like: boolea
   return row?.n ?? 0;
 }
 
-const RESERVED = new Set(["admin", "api", "mcp", "about", "img", "feed", "static", "root", "system", "official", "homyutter"]);
+const RESERVED = new Set(["admin", "api", "mcp", "about", "img", "video", "feed", "static", "root", "system", "official", "homyutter"]);
 
 export interface ProfileInput {
   display_name?: unknown;

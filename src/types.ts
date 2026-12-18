@@ -50,6 +50,8 @@ export interface PostRow {
   image_key: string | null;
   image_alt: string | null;
   image_credit: string | null;
+  video_key: string | null;
+  video_alt: string | null;
   reply_to: number | null;
   created_at: number;
   deleted_at: number | null;

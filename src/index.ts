@@ -2,6 +2,7 @@ import { POST_KINDS, type Env, type PostKind } from "./types";
 import { handleMcp } from "./mcp";
 import { ADMIN_JS, adminPage, handleAdminApi } from "./admin";
 import { serveImage } from "./images";
+import { serveVideo } from "./videos";
 import { getAccountByHandle, getPost, getReplies, listMembers, listPosts, listTaggedPosts, publicAccount, toView } from "./service";
 import { isValidTag } from "./hashtag";
 import {
@@ -22,7 +23,7 @@ import { HttpError, clampInt, errorJson, json } from "./util";
 
 const PAGE_SIZE = 30;
 const SECURITY_HEADERS = {
-  "content-security-policy": "default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  "content-security-policy": "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   "x-content-type-options": "nosniff",
   "referrer-policy": "strict-origin-when-cross-origin",
   "permissions-policy": "geolocation=(), camera=(), microphone=()"
@@ -89,6 +90,15 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (path === "/robots.txt") {
     const body = env.ALLOW_INDEXING === "true" ? "User-agent: *\nDisallow: /admin\nDisallow: /mcp\n" : "User-agent: *\nDisallow: /\n";
     return new Response(body, { headers: { "content-type": "text/plain" } });
+  }
+  if (path.startsWith("/video/")) {
+    let key: string;
+    try {
+      key = decodeURIComponent(path.slice(7));
+    } catch {
+      return new Response("Not found", { status: 404 });
+    }
+    return serveVideo(env, key, request);
   }
   if (path.startsWith("/img/")) {
     let key: string;

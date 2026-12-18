@@ -412,7 +412,7 @@ try {
   check("ツール一覧", JSON.stringify(names) === JSON.stringify(["create_post", "delete_post", "get_post", "get_timeline", "like_post", "update_profile", "whoami"]), names.join(","));
   check("招待・トークン系ツールが存在しない", !names.some((n) => /invite|token|admin|account/i.test(n)));
   const createSchema = tools.data.result.tools.find((t) => t.name === "create_post").inputSchema;
-  check("create_post の引数", JSON.stringify(Object.keys(createSchema.properties).sort()) === JSON.stringify(["image_alt", "image_base64", "image_credit", "image_url", "kind", "place_name", "place_url", "reply_to", "text"]));
+  check("create_post の引数", JSON.stringify(Object.keys(createSchema.properties).sort()) === JSON.stringify(["image_alt", "image_base64", "image_credit", "image_url", "kind", "place_name", "place_url", "reply_to", "text", "video_alt", "video_base64"]));
   const viaPath = await req(`/mcp/${GUEST}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }) });
   check("/mcp/<token> 形式は廃止（正しいトークンでも 404）", viaPath.status === 404);
   await viaPath.arrayBuffer();
@@ -569,6 +569,54 @@ try {
   const brokenGif = await tool(OWNER, "create_post", { text: "こわれGIF", image_base64: gif.subarray(0, gif.firstImageAt + 5).toString("base64") });
   check("壊れた GIF は保存せず分かりやすいエラー", brokenGif.isError && brokenGif.text.includes("GIF") && brokenGif.text.includes("メタデータを安全に除去できません"), brokenGif.text.slice(0, 200));
 
+
+  section("動画投稿（MP4・メタデータ除去・Range再生）");
+  const mp4Box = (type, payload) => {
+    const b = Buffer.alloc(8 + payload.length);
+    b.writeUInt32BE(8 + payload.length, 0);
+    b.write(type, 4, "latin1");
+    Buffer.from(payload).copy(b, 8);
+    return b;
+  };
+  const VIDEO_SECRET = "VIDEO-GPS-SECRET";
+  const mp4 = Buffer.concat([
+    mp4Box("ftyp", Buffer.concat([Buffer.from("isom"), Buffer.from([0, 0, 2, 0]), Buffer.from("isomiso2avc1mp41")])),
+    mp4Box("udta", Buffer.from(VIDEO_SECRET)),
+    mp4Box("moov", Buffer.concat([mp4Box("mvhd", Buffer.alloc(100)), mp4Box("udta", Buffer.from(VIDEO_SECRET))])),
+    mp4Box("mdat", Buffer.alloc(4096, 7))
+  ]);
+  const videoPost = await tool(OWNER, "create_post", { text: "海の動画だよ #海", kind: "outing", video_base64: mp4.toString("base64"), video_alt: "海辺でポーズするほみゅの動画" });
+  check("動画つき投稿", videoPost.isError === false && /\/video\/\d{4}\/\d{2}\/[\w-]+\.mp4$/.test(videoPost.out.post.video_url), videoPost.text.slice(0, 200));
+  const videoPath = new URL(videoPost.out.post.video_url).pathname;
+  const videoRes = await req(videoPath);
+  const videoBytes = Buffer.from(await videoRes.arrayBuffer());
+  check("/video/<key> 配信（video/mp4・accept-ranges）", videoRes.status === 200 && videoRes.headers.get("content-type") === "video/mp4" && videoRes.headers.get("accept-ranges") === "bytes");
+  check("udta メタデータが除去されている（同サイズ free 化でオフセット不変）", !videoBytes.includes(VIDEO_SECRET) && videoBytes.includes("moov") && videoBytes.includes("mdat") && videoBytes.length === mp4.length);
+  const rangeRes = await req(videoPath, { headers: { range: "bytes=10-99" } });
+  const rangeBytes = Buffer.from(await rangeRes.arrayBuffer());
+  check("Range リクエストは 206 で部分配信", rangeRes.status === 206 && rangeBytes.length === 90 && rangeBytes.equals(videoBytes.subarray(10, 100)) && rangeRes.headers.get("content-range") === `bytes 10-99/${videoBytes.length}`);
+  const suffixRes = await req(videoPath, { headers: { range: "bytes=-50" } });
+  check("末尾 Range も 206", suffixRes.status === 206 && Buffer.from(await suffixRes.arrayBuffer()).equals(videoBytes.subarray(videoBytes.length - 50)));
+  const badRange = await req(videoPath, { headers: { range: `bytes=${videoBytes.length + 10}-` } });
+  check("範囲外 Range は 416", badRange.status === 416);
+  await badRange.arrayBuffer();
+  const videoHome = await (await req("/")).text();
+  check("タイムラインに video 要素（controls）", videoHome.includes(`<video class="postvideo" controls preload="metadata" playsinline src="${videoPath}"`));
+  const videoPage = await (await req(`/p/${videoPost.out.post.id}`)).text();
+  check("投稿ページにも video 要素と ALT", videoPage.includes(`src="${videoPath}"`) && videoPage.includes("海辺でポーズするほみゅの動画"));
+  const bothMedia = await tool(OWNER, "create_post", { text: "x", image_base64: jpeg.toString("base64"), video_base64: mp4.toString("base64") });
+  check("画像と動画の同時指定は拒否", bothMedia.isError && bothMedia.text.includes("どちらか一方"));
+  const notMp4 = await tool(OWNER, "create_post", { text: "x", video_base64: Buffer.from("not a video at all......").toString("base64") });
+  check("MP4 でない動画は拒否", notMp4.isError && notMp4.text.includes("MP4"));
+  const bigVideo = await tool(OWNER, "create_post", { text: "x", video_base64: Buffer.alloc(12 * 1024 * 1024 + 10, 1).toString("base64") });
+  check("12MB 超の動画は拒否", bigVideo.isError && bigVideo.text.includes("12MB"));
+  const ngVideoAlt = await tool(OWNER, "create_post", { text: "ふつう", video_alt: "090-1234-5678" });
+  check("video_alt の個人情報も拒否", ngVideoAlt.isError);
+  const delVideo = await tool(OWNER, "delete_post", { post_id: videoPost.out.post.id });
+  const goneVideo = await req(videoPath);
+  check("削除済み投稿の動画は 404", delVideo.isError === false && goneVideo.status === 404);
+  await goneVideo.arrayBuffer();
+
   const home = await (await req("/")).text();
   const cardOf = (html, id) => {
     const s = html.indexOf(`id="p${id}"`);
@@ -618,7 +666,7 @@ try {
     !/\.tabbar\{[^}]*backdrop-filter/.test(css) &&
     css.includes("main{padding-bottom:calc(58px + env(safe-area-inset-bottom))}") &&
     css.includes("footer.site{padding-bottom:calc(40px + 58px + env(safe-area-inset-bottom))}"));
-  check("viewport-fit=cover と style.css?v=7", home.includes('content="width=device-width,initial-scale=1,viewport-fit=cover"') && home.includes('/style.css?v=7'));
+  check("viewport-fit=cover と style.css?v=8", home.includes('content="width=device-width,initial-scale=1,viewport-fit=cover"') && home.includes('/style.css?v=8'));
   check("app.js: ライトボックスにも ALT ボタン（alt があるときだけ）", /var altText = [^;]*getAttribute\('alt'\)[^;]*;\s*if\(altText\)\{[\s\S]*?lab\.className = 'altbtn';[\s\S]*?setAttribute\('aria-expanded', 'false'\)[\s\S]*?setAttribute\('aria-label', '画像の説明を表示'\)[\s\S]*?lap\.className = 'altpanel'; lap\.hidden = true;[\s\S]*?lap\.textContent = altText;[\s\S]*?imgWrap\.appendChild\(lab\); imgWrap\.appendChild\(lap\);/.test(appJs));
   check("app.js: ライトボックスは画像の外側(.lb-img 自身)のタップでだけ閉じる", appJs.includes("if(ev.target === imgWrap) closeLb(ov, btn);"));
   check("style.css: ライトボックスの ALT は既存の .altbtn/.altpanel を流用", css.includes(".lb-img{flex:1;min-width:0;display:grid;place-items:center;position:relative}") && css.includes(".lb-img .altpanel{"));
@@ -696,13 +744,13 @@ try {
   let streamed = 0;
   const bigStream = new ReadableStream({
     pull(c) {
-      if (streamed > 9 * 1024 * 1024) return c.close();
+      if (streamed > 19 * 1024 * 1024) return c.close();
       streamed += 1024 * 1024;
       c.enqueue(new Uint8Array(1024 * 1024).fill(0x20));
     }
   });
   const chunked = await req("/mcp", { method: "POST", headers: { authorization: `Bearer ${OWNER}`, "content-type": "application/json" }, body: bigStream, duplex: "half" });
-  check("chunked で 8MB を超える本文は 413", chunked.status === 413, String(chunked.status));
+  check("chunked で 18MB を超える本文は 413", chunked.status === 413, String(chunked.status));
   await chunked.arrayBuffer();
   const unauth401 = await req("/mcp", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
   check("MCP の 401 応答も no-store", unauth401.status === 401 && unauth401.headers.get("cache-control") === "no-store");
@@ -778,7 +826,7 @@ try {
     check("/admin にアカウント一覧と投稿削除の欄", page.includes('id="list"') && page.includes('id="del-form"'));
     check("/admin に外部リソースなし（http(s):// の src/href なし）・インラインスクリプトなし", !/(src|href)="https?:/i.test(page) && !/<script(?![^>]*\bsrc=)[^>]*>/i.test(page) && !/\son[a-z]+="/i.test(page));
     check("/admin にトークンらしき文字列が埋め込まれていない", !/hmy_[A-Za-z0-9_-]{16,}/.test(page));
-    check("/admin はダークモード対応のテーマ変数とスタイルを使う", page.includes("/style.css?v=7") && page.includes("var(--card)") && !page.includes("var(--accent)"));
+    check("/admin はダークモード対応のテーマ変数とスタイルを使う", page.includes("/style.css?v=8") && page.includes("var(--card)") && !page.includes("var(--accent)"));
     const js = await (await req("/admin.js")).text();
     let parses = true;
     try { new Function(js); } catch (e) { parses = String(e); }

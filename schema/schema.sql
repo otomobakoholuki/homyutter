@@ -45,6 +45,9 @@ CREATE TABLE IF NOT EXISTS posts (
   image_key    TEXT,
   image_alt    TEXT,
   image_credit TEXT,
+  -- 動画（KV の video_key、MP4。2026-12-18 追加。本番は ALTER TABLE で追加）
+  video_key    TEXT,
+  video_alt    TEXT,
   reply_to     INTEGER REFERENCES posts(id),
   created_at   INTEGER NOT NULL,
   deleted_at   INTEGER
@@ -54,6 +57,8 @@ CREATE INDEX IF NOT EXISTS idx_posts_account ON posts(account_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_posts_reply_to ON posts(reply_to);
 -- /img/<key> 配信時に「見えている投稿の画像か」を確認するため（2026-12-16 Batch 4 で追加）
 CREATE INDEX IF NOT EXISTS idx_posts_image_key ON posts(image_key);
+-- /video/<key> 配信時に「見えている投稿の動画か」を確認するため（2026-12-18 追加）
+CREATE INDEX IF NOT EXISTS idx_posts_video_key ON posts(video_key);
 
 -- INSERT OR IGNORE で二重いいねを防ぐため (post_id, account_id) を一意にする
 CREATE TABLE IF NOT EXISTS likes (
