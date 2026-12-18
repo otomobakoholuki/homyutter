@@ -271,7 +271,6 @@ export interface CreatePostOptions {
 
 export async function createPost(env: Env, actor: Account, input: CreatePostInput, opts: CreatePostOptions = {}): Promise<number> {
   const text = optCleanString(input.text, "text", MAX_TEXT);
-  if (!text) throw new HttpError(400, "empty_text", "text（本文）を入れてください");
   let kind: PostKind = actor.role === "owner" ? "murmur" : "post";
   if (input.kind !== undefined && input.kind !== null && input.kind !== "") {
     if (!POST_KINDS.includes(input.kind as PostKind))
@@ -294,6 +293,9 @@ export async function createPost(env: Env, actor: Account, input: CreatePostInpu
   const videoB64 = typeof input.video_base64 === "string" && input.video_base64 ? input.video_base64 : null;
   if (videoB64 && (imageUrl || imageB64))
     throw new HttpError(400, "invalid_argument", "画像と動画はどちらか一方だけにしてください");
+  // 画像・動画だけの無言投稿は可。本文もメディアもない投稿だけ弾く
+  if (!text && !imageUrl && !imageB64 && !videoB64)
+    throw new HttpError(400, "empty_text", "text（本文）か、画像・動画のどちらかを入れてください");
   assertNoPrivateInfo(env, { text, place_name: placeName, image_alt: imageAlt, image_credit: imageCredit, video_alt: videoAlt });
   // place_url は数字の多い ID を含みがちなので、メールアドレス（mailto 的なクエリ等）だけ検査する
   assertNoEmailInUrl(placeUrl, "place_url");
@@ -312,7 +314,7 @@ export async function createPost(env: Env, actor: Account, input: CreatePostInpu
     if (videoKey) await deleteVideo(env, videoKey);
     throw e;
   }
-  const values = [actor.id, kind, text, placeName, placeUrl, imageKey, imageAlt, imageCredit, videoKey, videoAlt, replyTo, opts.createdAt ?? Date.now()];
+  const values = [actor.id, kind, text ?? "", placeName, placeUrl, imageKey, imageAlt, imageCredit, videoKey, videoAlt, replyTo, opts.createdAt ?? Date.now()];
   const columns = "account_id, kind, body, place_name, place_url, image_key, image_alt, image_credit, video_key, video_alt, reply_to, created_at";
   // 上限の判定と INSERT を1文にして、同時に投稿されても上限を超えないようにする（D1 の1文は原子的）
   const row = opts.skipLimit

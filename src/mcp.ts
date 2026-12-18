@@ -157,11 +157,11 @@ const TOOLS: Tool[] = [
   {
     name: "create_post",
     title: "投稿する",
-    description: "タイムラインに投稿します（公開されます）。個人情報は書かないでください。kind: lunch=ランチの食レポ, outing=おでかけ（場所やお店の紹介）, murmur=つぶやき, post=ふつうの投稿。写真は image_url（https の画像URL）か image_base64 で1枚、動画は video_base64（MP4、12MBまで）で1本添付できます（画像と動画はどちらか一方）。位置情報などのメタデータはサーバーで削除されます。",
+    description: "タイムラインに投稿します（公開されます）。個人情報は書かないでください。本文なしで画像・動画だけの無言投稿もできます（本文もメディアもない投稿は不可）。kind: lunch=ランチの食レポ, outing=おでかけ（場所やお店の紹介）, murmur=つぶやき, post=ふつうの投稿。写真は image_url（https の画像URL）か image_base64 で1枚、動画は video_base64（MP4、12MBまで）で1本添付できます（画像と動画はどちらか一方）。位置情報などのメタデータはサーバーで削除されます。",
     inputSchema: {
       type: "object",
       properties: {
-        text: { type: "string", maxLength: 1000, description: "本文（1〜1000文字）" },
+        text: { type: "string", maxLength: 1000, description: "本文（0〜1000文字。画像・動画がある場合は空でも可）" },
         kind: { type: "string", enum: ["lunch", "outing", "murmur", "post"] },
         reply_to: { type: "integer", description: "返信先の投稿ID" },
         place_name: { type: "string", maxLength: 100, description: "お店・場所の名前（例: 喫茶ほみゅ）" },
@@ -173,7 +173,6 @@ const TOOLS: Tool[] = [
         video_base64: { type: "string", description: "添付する動画のbase64（MP4、12MBまで。画像とはどちらか一方）" },
         video_alt: { type: "string", maxLength: 300, description: "動画の説明（読み上げ用）" }
       },
-      required: ["text"],
       additionalProperties: false
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },

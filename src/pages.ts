@@ -1010,7 +1010,7 @@ ${avatar(p)}
 <div class="main">
   <div class="meta"><a class="name" href="/u/${escapeHtml(p.handle)}">${escapeHtml(p.display_name)}</a><span class="handle">@${escapeHtml(p.handle)}</span><span class="dot">·</span><a class="time" href="/p/${p.id}" title="${escapeHtml(formatJst(p.created_at))}"><time datetime="${new Date(p.created_at).toISOString()}">${escapeHtml(postDate(p.created_at, now))}</time></a></div>
   ${replyTo}
-  <div class="body">${linkify(p.body)}</div>
+  ${p.body ? `<div class="body">${linkify(p.body)}</div>` : ""}
   ${p.kind === "murmur" ? `<span class="pill murmur">つぶやき</span>` : ""}
   ${dish ? `<div class="dish">${dish}</div>` : ""}
   ${p.image_key ? `<figure class="phwrap"><button type="button" class="phbtn" data-full="/img/${escapeHtml(p.image_key)}" data-post="${p.id}"${opts.autoOpen ? " data-autoopen" : ""} aria-label="写真を大きく表示"><img src="/img/${escapeHtml(p.image_key)}" alt="${escapeHtml(p.image_alt ?? "")}" loading="lazy" decoding="async"></button>${p.image_alt ? `<button type="button" class="altbtn" aria-expanded="false" aria-label="画像の説明を表示">ALT</button><div class="altpanel" hidden>${escapeHtml(p.image_alt)}</div>` : ""}</figure>` : ""}
@@ -1138,8 +1138,8 @@ export function postPage(
       : ""
   ].join("\n");
   return layout(env, {
-    title: `${post.display_name}「${post.body.slice(0, 40)}」`,
-    description: post.body.slice(0, 120),
+    title: post.body ? `${post.display_name}「${post.body.slice(0, 40)}」` : `${post.display_name}の投稿`,
+    description: post.body ? post.body.slice(0, 120) : post.image_alt || post.video_alt || undefined,
     tab: null,
     header,
     body
@@ -1274,13 +1274,13 @@ export function atomFeed(env: Env, posts: PostRow[], origin: string): string {
 <updated>${updated}</updated>
 ${posts.map(
     (p) => `<entry>
-<title>${x(`${p.display_name}: ${p.body.replace(/\s+/g, " ").slice(0, 60)}`)}</title>
+<title>${x(p.body ? `${p.display_name}: ${p.body.replace(/\s+/g, " ").slice(0, 60)}` : `${p.display_name}の投稿`)}</title>
 <link href="${origin}/p/${p.id}"/>
 <id>${origin}/p/${p.id}</id>
 <updated>${new Date(p.created_at).toISOString()}</updated>
 <author><name>${x(p.display_name)} (@${x(p.handle)})</name></author>
 <content type="html">${x(
-      `<p>${linkify(p.body, origin).replace(/\n/g, "<br>")}</p>` + (p.place_name ? `<p>📍 ${escapeHtml(p.place_name)}</p>` : "") + (p.image_key ? `<p><img src="${origin}/img/${escapeHtml(p.image_key)}" alt="${escapeHtml(p.image_alt ?? "")}"></p>` : "") + (p.video_key ? `<p><video controls preload="metadata" src="${origin}/video/${escapeHtml(p.video_key)}"></video></p>` : "")
+      (p.body ? `<p>${linkify(p.body, origin).replace(/\n/g, "<br>")}</p>` : "") + (p.place_name ? `<p>📍 ${escapeHtml(p.place_name)}</p>` : "") + (p.image_key ? `<p><img src="${origin}/img/${escapeHtml(p.image_key)}" alt="${escapeHtml(p.image_alt ?? "")}"></p>` : "") + (p.video_key ? `<p><video controls preload="metadata" src="${origin}/video/${escapeHtml(p.video_key)}"></video></p>` : "")
     )}</content>
 </entry>`
   ).join("\n")}

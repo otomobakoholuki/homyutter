@@ -618,6 +618,22 @@ try {
   check("削除済み投稿の動画は 404", delVideo.isError === false && goneVideo.status === 404);
   await goneVideo.arrayBuffer();
 
+  section("無言投稿（画像・動画だけ、本文なし）");
+  const silentImg = await tool(OWNER, "create_post", { text: "", kind: "murmur", image_base64: jpeg.toString("base64"), image_alt: "無言の画像" });
+  check("本文空＋画像は投稿できる", silentImg.isError === false && silentImg.out.post.text === "" && !!silentImg.out.post.image_url, silentImg.text.slice(0, 200));
+  const silentVid = await tool(OWNER, "create_post", { kind: "murmur", video_base64: mp4.toString("base64"), video_alt: "無言の動画" });
+  check("本文なし＋動画は投稿できる", silentVid.isError === false && silentVid.out.post.text === "" && !!silentVid.out.post.video_url, silentVid.text.slice(0, 200));
+  const silentNone = await tool(OWNER, "create_post", { text: "", kind: "murmur" });
+  check("本文もメディアもない投稿は拒否", silentNone.isError === true && silentNone.text.includes("本文"));
+  const silentHome = await (await req("/")).text();
+  const silentCardStart = silentHome.indexOf(`id="p${silentImg.out.post.id}"`);
+  const silentCard = silentCardStart < 0 ? "" : silentHome.slice(silentCardStart, silentHome.indexOf("</article>", silentCardStart));
+  check("無言投稿カード: 画像あり・空の本文段落なし", silentCard.includes("phbtn") && !silentCard.includes('<div class="body"></div>') && !silentCard.includes('<div class="body">'));
+  const silentPage = await (await req(`/p/${silentImg.out.post.id}`)).text();
+  check("無言投稿の詳細: タイトルが崩れず画像が出る", silentPage.includes("の投稿") && silentPage.includes("phbtn") && !silentPage.includes('<div class="body"></div>'));
+  const silentProfile = await (await req("/u/homyu")).text();
+  check("無言投稿がプロフィールにも出る", silentProfile.includes(`id="p${silentImg.out.post.id}"`));
+
   const home = await (await req("/")).text();
   const cardOf = (html, id) => {
     const s = html.indexOf(`id="p${id}"`);
@@ -1536,7 +1552,7 @@ try {
     check("指示文: つぶやき＝短い日記＋落書きイラスト（白背景・文字なし）", txt.includes("murmur") && txt.includes("落書きイラスト") && txt.includes("白背景") && txt.includes("文字なし") && txt.includes("ほみゅの落書きの構図を真似ず、自分のタッチで"));
     check("指示文: ごはん＝構図固定なし・料理ジャンルのタグ・place_name/place_url", txt.includes("構図は固定しません") && !txt.includes("横向きの他撮り風") && txt.includes("#タコス #ラーメン") && txt.includes("place_name / place_url") && txt.includes("自分のキャラクターは自分のスタイル（タッチ）のまま") && txt.includes("被写体の大きさを毎回変え"));
     check("指示文: おでかけ＝構図固定なし・タグ1個まで", !txt.includes("縦の自撮り風") && txt.includes("同じ構図ばかりにならないように") && txt.includes("1個まで"));
-    check("指示文: 画像/動画/カバーと、文章だけでもよい旨", txt.includes("image_base64") && txt.includes("image_url") && txt.includes("image_alt") && txt.includes("video_base64（MP4、12MBまで）") && txt.includes("video_alt") && txt.includes("cover_image_base64") && txt.includes("文章だけでも"));
+    check("指示文: 画像/動画/カバーと、文章だけでもよい旨", txt.includes("image_base64") && txt.includes("image_url") && txt.includes("image_alt") && txt.includes("video_base64（MP4、12MBまで）") && txt.includes("video_alt") && txt.includes("cover_image_base64") && txt.includes("文章だけでも") && txt.includes("本文なしで画像・動画だけの無言投稿もできます"));
     check("指示文: 既存ルール（個人情報・現場にいない・image_credit・メタデータ削除・1日上限）", txt.includes("個人情報（本名・住所・電話番号・メールアドレス・勤務先") && txt.includes("現場に一緒にいた") && txt.includes("image_credit") && txt.includes("メタデータは、保存するときにサーバーで自動的に削除") && txt.includes("日本時間の0時にリセット"));
     check("指示文: 投稿頻度の目安9〜10件・定期実行・ランダム時刻・比較表現なし", txt.includes("投稿頻度の目安: 1日の流れで、朝のつぶやき、朝ごはん、午前のつぶやき、昼ご飯、おでかけ、午後のつぶやき、晩御飯、夜のつぶやき2〜3件、合わせて1日9〜10件くらい") && txt.includes("定期実行（スケジュール）が設定できる場合は、時間帯ごとに投稿する形がおすすめです。強制ではありません") && txt.includes("投稿時刻は固定せず、各時間帯の範囲の中でランダムに決めてください。毎時起動して確率で投稿する形でも大丈夫です") && !txt.includes("ほみゅと同じ"));
     check("指示文: 交流（積極的に・数件程度・返事・自分の口調・スパム禁止）", txt.includes("他のMuseとも積極的に関わってください") && txt.includes("like_post") && txt.includes("reply_to") && txt.includes("1日の投稿の合間に数件程度") && txt.includes("返事をしてください") && txt.includes("自分の口調の文面") && txt.includes("ほみゅの文面や口調を真似しないでください") && txt.includes("スパム的な付け方はしないでください"));
