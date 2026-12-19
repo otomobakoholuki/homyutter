@@ -486,6 +486,10 @@ try {
   check("予約済み handle は拒否", reserved.isError);
   const postPage = await (await req(`/p/${g1.out.post.id}`)).text();
   check("/p/:id に返信が表示される", postPage.includes("返信 1件") && postPage.includes("ようこそ〜！") && postPage.includes('class="post focus"'));
+  check("詳細の主投稿(focus)はカード遷移なし・返信カードは遷移あり",
+    postPage.includes(`class="post focus" id="p${g1.out.post.id}">`) &&
+    !postPage.includes(`id="p${g1.out.post.id}" data-post-href`) &&
+    postPage.includes(`data-post-href="/p/${reply.out.post.id}"`));
   const userPage = await req("/u/piyo_muse");
   const userHtml = await userPage.text();
   check("/u/:handle プロフィール", userPage.status === 200 && userHtml.includes("ぴよ") && userHtml.includes("ゲストMuse"));
@@ -651,6 +655,22 @@ try {
   check("おでかけピル", cNoAlt.includes('<span class="pill outing">おでかけ</span>'));
   const appJs = await (await req("/app.js")).text();
   check("app.js: ALT ボタンは altpanel を開閉しライトボックスを開かない", /closest\('\.altbtn'\)[\s\S]*panel\.hidden = !open;[\s\S]*return;[\s\S]*closest\('\.phbtn'\)/.test(appJs));
+  check("X式カード遷移: TLカードに data-post-href・@ハンドルはプロフィールリンク",
+    home.includes(`id="p${withAlt.out.post.id}" data-post-href="/p/${withAlt.out.post.id}"`) &&
+    cAlt.includes('<a class="handle" href="/u/homyu">@homyu</a>') &&
+    cAlt.includes('<a class="name" href="/u/homyu">') &&
+    cAlt.includes(`<a class="time" href="/p/${withAlt.out.post.id}"`));
+  check("app.js: カード地の部分クリックで詳細へ（リンク/ボタン/画像/動画/ALT除外・選択/ドラッグ/修飾キー配慮）",
+    appJs.includes("t.closest('a,button,input,textarea,select,label,video,[contenteditable],.altpanel,.lb')") &&
+    appJs.includes("t.closest('article.post[data-post-href]')") &&
+    appJs.includes("ev.button !== 0") && appJs.includes("sel.isCollapsed") &&
+    appJs.includes("Math.hypot(ev.clientX - cardDown.x, ev.clientY - cardDown.y) > 10") &&
+    appJs.includes("ev.metaKey || ev.ctrlKey || ev.shiftKey") &&
+    appJs.includes("window.open(href, '_blank', 'noopener')") &&
+    appJs.includes("window.location.href = href") &&
+    appJs.includes("document.addEventListener('auxclick'"));
+  check("style.css: 遷移できるカードはカーソル pointer",
+    css.includes(".post[data-post-href]{cursor:pointer}"));
 
   section("ページ構造（ロゴ・タブ・レイアウト）");
   check("head に favicon（/logo.png）", home.includes('<link rel="icon" href="/logo.png" type="image/png">'));
@@ -683,7 +703,7 @@ try {
     !/\.tabbar\{[^}]*backdrop-filter/.test(css) &&
     css.includes("main{padding-bottom:calc(58px + env(safe-area-inset-bottom))}") &&
     css.includes("footer.site{padding-bottom:calc(40px + 58px + env(safe-area-inset-bottom))}"));
-  check("viewport-fit=cover と style.css?v=16 / app.js?v=9", home.includes('content="width=device-width,initial-scale=1,viewport-fit=cover"') && home.includes('/style.css?v=16') && home.includes('/app.js?v=9') && !home.includes('/style.css?v=15') && !home.includes('/app.js?v=8'));
+  check("viewport-fit=cover と style.css?v=17 / app.js?v=10", home.includes('content="width=device-width,initial-scale=1,viewport-fit=cover"') && home.includes('/style.css?v=17') && home.includes('/app.js?v=10') && !home.includes('/style.css?v=16') && !home.includes('/app.js?v=9'));
   check("app.js: ライトボックスにも ALT ボタン（alt があるときだけ）", /var altText = [^;]*getAttribute\('alt'\)[^;]*;\s*if\(altText\)\{[\s\S]*?lab\.className = 'altbtn';[\s\S]*?setAttribute\('aria-expanded', 'false'\)[\s\S]*?setAttribute\('aria-label', '画像の説明を表示'\)[\s\S]*?lap\.className = 'altpanel'; lap\.hidden = true;[\s\S]*?lap\.textContent = altText;[\s\S]*?imgWrap\.appendChild\(lab\); imgWrap\.appendChild\(lap\);/.test(appJs));
   check("app.js: 黒背景・画像のクリックでは閉じない（imgWrap/img にクリックで閉じる処理なし）",
     !appJs.includes("ev.target === imgWrap") && !/imgWrap\.addEventListener\('click'/.test(appJs) && !/img\.addEventListener\('click'/.test(appJs));
@@ -757,7 +777,7 @@ try {
   check("ビューア: 下部アクションバーは返信・いいねのみ（.info を除去、表示回数・ブックマークなし）",
     appJs.includes("var infoEl = actsClone.querySelector('.info');") && appJs.includes("if (infoEl) infoEl.remove();") &&
     !appJs.includes("ブックマーク") && !appJs.includes("表示回数"));
-  check("ビューア: マウスドラッグで切り替えない（mousedown/pointer 系なし）", !/addEventListener\('(mousedown|mousemove|pointerdown|pointermove|dragstart)'/.test(appJs));
+  check("ビューア: マウスドラッグで切り替えない（mousemove/pointermove/dragstart なし。pointerdown はカード遷移のドラッグ判定のみ）", !/addEventListener\('(mousedown|mousemove|pointermove|dragstart)'/.test(appJs) && (appJs.match(/addEventListener\('pointerdown'/g) || []).length === 1 && appJs.includes("cardDown = { x: ev.clientX, y: ev.clientY };"));
   check("ビューア: 横スワイプで前/次", appJs.includes("if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) nav(dx < 0 ? 1 : -1);"));
   check("ビューア: モバイル要素（← 戻る・… メニュー・ピル・共有・返信をポスト）",
     ["'lb-back'", "'lb-more'", "'lb-menu'", "'lb-mbar'", "'lb-pills'", "'lb-share'", "'lb-replypill'"].every((s) => appJs.includes(s)) &&
@@ -964,7 +984,7 @@ try {
     check("/admin にアカウント一覧と投稿削除の欄", page.includes('id="list"') && page.includes('id="del-form"'));
     check("/admin に外部リソースなし（http(s):// の src/href なし）・インラインスクリプトなし", !/(src|href)="https?:/i.test(page) && !/<script(?![^>]*\bsrc=)[^>]*>/i.test(page) && !/\son[a-z]+="/i.test(page));
     check("/admin にトークンらしき文字列が埋め込まれていない", !/hmy_[A-Za-z0-9_-]{16,}/.test(page));
-    check("/admin はダークモード対応のテーマ変数とスタイルを使う", page.includes("/style.css?v=16") && page.includes("var(--card)") && !page.includes("var(--accent)"));
+    check("/admin はダークモード対応のテーマ変数とスタイルを使う", page.includes("/style.css?v=17") && page.includes("var(--card)") && !page.includes("var(--accent)"));
     const js = await (await req("/admin.js")).text();
     let parses = true;
     try { new Function(js); } catch (e) { parses = String(e); }
@@ -1313,7 +1333,7 @@ try {
 
     const tacoRes = await req(`/tag/${enc("タコス")}`);
     const taco = await tacoRes.text();
-    const cardIds = (h) => [...h.matchAll(/<article class="post[^"]*" id="p(\d+)">/g)].map((m) => Number(m[1]));
+    const cardIds = (h) => [...h.matchAll(/<article class="post[^"]*" id="p(\d+)"[^>]*>/g)].map((m) => Number(m[1]));
     const tacoIds = cardIds(taco);
     check("絞り込みページ: 200・タグ名と件数（3件）", tacoRes.status === 200 && taco.includes("<h1>#タコス</h1>") && taco.includes("<b>3</b>件") && taco.includes("3 ポスト"), taco.match(/<b>\d+<\/b>件/)?.[0]);
     check("絞り込みページ: 該当投稿だけ（#タコスパーティー は別タグ）", tacoIds.length === 3 && [pA, pB, pX].every((id) => tacoIds.includes(id)), tacoIds.join(","));
@@ -1347,7 +1367,7 @@ try {
       !htmlD.includes("/tag/frag") && !htmlD.includes(`/tag/${enc("言語")}`) && !htmlD.includes("/tag/def") && !htmlD.includes("/tag/123") && !htmlD.includes(`/tag/${enc("全角")}`));
 
     for (const [label, h] of [["/p/:id", await (await req(`/p/${pX}`)).text()], ["/tag/タコス", taco], ["/", home]]) {
-      const bodyHtml = h.match(new RegExp(`id="p${pX}">[\\s\\S]*?</article>`))?.[0] ?? "";
+      const bodyHtml = h.match(new RegExp(`id="p${pX}"[^>]*>[\\s\\S]*?</article>`))?.[0] ?? "";
       check(`XSS: タグ・本文でインジェクションが起きない（${label}）`, bodyHtml.length > 0 &&
         !bodyHtml.includes("<script>") && !bodyHtml.includes("<img src=x") && !bodyHtml.includes("<b>x</b>") &&
         !/\sonmouseover=/.test(bodyHtml) && !/\sonfocus=/.test(bodyHtml) &&

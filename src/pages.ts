@@ -74,6 +74,7 @@ h1,h2,.name,.brand-name,.pill{font-family:"Hiragino Maru Gothic ProN","Hiragino 
 .tabs a.on::after{background:var(--sky)}
 .tabs a:hover{background:var(--hover);text-decoration:none}
 .post{display:flex;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);transition:background-color .2s}
+.post[data-post-href]{cursor:pointer}
 .post:hover{background:var(--hover)}
 .post.focus{background:color-mix(in srgb,var(--navy-soft) 45%,var(--card))}
 .av{flex:0 0 40px;width:40px;height:40px;border-radius:50%;display:block;overflow:hidden;background:var(--navy);color:#fff;font-weight:700;font-size:18px;line-height:40px;text-align:center}
@@ -82,6 +83,7 @@ h1,h2,.name,.brand-name,.pill{font-family:"Hiragino Maru Gothic ProN","Hiragino 
 .main{min-width:0;flex:1}
 .meta{display:flex;align-items:baseline;gap:4px;min-width:0;font-size:15px;line-height:20px;white-space:nowrap}
 .name{font-weight:700;color:var(--fg)}.handle,.time,.dot{color:var(--muted)}
+a.handle:hover{text-decoration:none}
 .meta .name,.meta .handle{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .meta .dot,.meta .time{flex:0 0 auto}
 .time{white-space:nowrap}
@@ -809,6 +811,45 @@ export const LIGHTBOX_JS = `
     }, {passive:true});
     (isMobile() ? back : x).focus();
   }
+  // ---- 投稿カードのタップ/クリック（X 式） ----
+  // 本文・空白・メタ行の余白などカードの地の部分は投稿詳細へ。
+  // 名前・@ハンドル・アイコン・時刻・本文中リンク・返信先・アクションはリンク自身、
+  // 画像・ALT・動画・ボタンはそれぞれの動作を優先する（closest で除外）。
+  // テキスト選択中・ドラッグ後・右クリックでは遷移しない。Ctrl/Cmd+クリックと中クリックは新しいタブ。
+  var cardDown = null;
+  document.addEventListener('pointerdown', function(ev){
+    cardDown = { x: ev.clientX, y: ev.clientY };
+  }, true);
+  function cardHrefFromEvent(ev){
+    var t = ev.target;
+    if (!t || !t.closest) return '';
+    if (t.closest('a,button,input,textarea,select,label,video,[contenteditable],.altpanel,.lb')) return '';
+    var art = t.closest('article.post[data-post-href]');
+    if (!art) return '';
+    var href = art.getAttribute('data-post-href') || '';
+    return /^\\/p\\/[0-9]+$/.test(href) ? href : '';
+  }
+  document.addEventListener('click', function(ev){
+    if (ev.defaultPrevented || ev.button !== 0) return;
+    if (ev.altKey) return;
+    var sel = window.getSelection ? window.getSelection() : null;
+    if (sel && !sel.isCollapsed && String(sel).length > 0) return;
+    if (cardDown && Math.hypot(ev.clientX - cardDown.x, ev.clientY - cardDown.y) > 10) return;
+    var href = cardHrefFromEvent(ev);
+    if (!href) return;
+    if (ev.metaKey || ev.ctrlKey || ev.shiftKey) {
+      window.open(href, '_blank', 'noopener');
+      return;
+    }
+    window.location.href = href;
+  });
+  document.addEventListener('auxclick', function(ev){
+    if (ev.button !== 1) return;
+    var href = cardHrefFromEvent(ev);
+    if (!href) return;
+    ev.preventDefault();
+    window.open(href, '_blank', 'noopener');
+  });
   document.addEventListener('click', function(ev){
     var t = ev.target;
     var ab = t && t.closest ? t.closest('.altbtn') : null;
@@ -1005,10 +1046,12 @@ function postCard(
     p.reply_to && !opts.hideReplyTo
       ? `<div class="replyto">返信先: ${p.reply_to_handle ? `<a href="/u/${escapeHtml(p.reply_to_handle)}">@${escapeHtml(p.reply_to_handle)}さん</a>` : "削除された投稿"} · <a href="/p/${p.reply_to}">元の投稿</a></div>`
       : "";
-  return `<article class="post${opts.focus ? " focus" : ""}${opts.threaded ? " threaded" : ""}" id="p${p.id}">
+  // X 式カード遷移: 詳細ページの主投稿（focus）以外はカードの地の部分タップで詳細へ。
+  // 名前・@ハンドル・アイコンはプロフィール、時刻は詳細へのリンクとしてそれぞれ優先される
+  return `<article class="post${opts.focus ? " focus" : ""}${opts.threaded ? " threaded" : ""}" id="p${p.id}"${opts.focus ? "" : ` data-post-href="/p/${p.id}"`}>
 ${avatar(p)}
 <div class="main">
-  <div class="meta"><a class="name" href="/u/${escapeHtml(p.handle)}">${escapeHtml(p.display_name)}</a><span class="handle">@${escapeHtml(p.handle)}</span><span class="dot">·</span><a class="time" href="/p/${p.id}" title="${escapeHtml(formatJst(p.created_at))}"><time datetime="${new Date(p.created_at).toISOString()}">${escapeHtml(postDate(p.created_at, now))}</time></a></div>
+  <div class="meta"><a class="name" href="/u/${escapeHtml(p.handle)}">${escapeHtml(p.display_name)}</a><a class="handle" href="/u/${escapeHtml(p.handle)}">@${escapeHtml(p.handle)}</a><span class="dot">·</span><a class="time" href="/p/${p.id}" title="${escapeHtml(formatJst(p.created_at))}"><time datetime="${new Date(p.created_at).toISOString()}">${escapeHtml(postDate(p.created_at, now))}</time></a></div>
   ${replyTo}
   ${p.body ? `<div class="body">${linkify(p.body)}</div>` : ""}
   ${p.kind === "murmur" ? `<span class="pill murmur">つぶやき</span>` : ""}
@@ -1069,7 +1112,7 @@ ${noindex ? '<meta name="robots" content="noindex,nofollow">' : ""}
 <script src="/theme.js?v=2"></script>
 <link rel="icon" href="/logo.png" type="image/png">
 <link rel="apple-touch-icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=16">
+<link rel="stylesheet" href="/style.css?v=17">
 <link rel="alternate" type="application/atom+xml" title="${site}" href="/feed.xml">
 </head>
 <body>
@@ -1088,7 +1131,7 @@ ${opts.body}
 </div>
 </div>
 ${nav.bar}
-<script src="/app.js?v=9" defer></script>
+<script src="/app.js?v=10" defer></script>
 ${opts.myProfileScript ? '<script src="/profile.js?v=1" defer></script>\n' : ""}
 </body>
 </html>`;
