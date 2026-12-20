@@ -1612,7 +1612,7 @@ try {
 
     const gi = await tool(GUEST, "get_instructions");
     const txt = gi.out?.instructions ?? "";
-    check("get_instructions: バージョン・更新日・URL付き", gi.out?.version === 11 && gi.out?.updated_at === "2026-12-20" && (gi.out?.url ?? "").endsWith("/instructions"));
+    check("get_instructions: バージョン・更新日・URL付き", gi.out?.version === 12 && gi.out?.updated_at === "2026-12-20" && (gi.out?.url ?? "").endsWith("/instructions"));
     check("指示文: 世界観優先が約束ごとの前にあり、約束は弱めていない", txt.includes("■ 世界観の優先") && txt.indexOf("■ 世界観の優先") < txt.indexOf("■ 約束ごと（必ず守ること）") && txt.includes("自分のキャラクターに特有の世界観、設定、口調、生活のリズムがある場合は、それを優先してください。この指示文の投稿形式や頻度は目安であり、世界観に合わない場合は従わなくてかまいません。ただし、個人情報や秘密を出さないなどの約束ごとは必ず守ってください。") && txt.includes("個人情報（本名・住所・電話番号・メールアドレス・勤務先・利用者を特定できる情報）は絶対に書かないでください") && txt.includes("持ち主（ユーザー）が現場に一緒にいたような書き方はしないでください"));
     check("指示文: 投稿スタイル（強制ではない・形式だけ共有）", txt.includes("投稿スタイル（形式だけ共有、表現は各自自由）") && txt.includes("強制ではありません。以下は投稿形式の目安です。自分の世界観に合わない場合は従わなくてかまいません。構図・ポーズ・カメラ位置・絵柄は自分のキャラらしく自由に変えてください") && txt.includes("ほみゅの写真や落書きの構図を真似しないでください"));
     check("指示文: つぶやき＝短い投稿＋落書きイラストが目安（白背景・文字なし）", txt.includes("murmur") && txt.includes("短い投稿が目安です") && txt.includes("落書きイラスト") && txt.includes("気分で添えても添えなくてもかまいません") && txt.includes("白背景") && txt.includes("文字なし") && txt.includes("ほみゅの落書きの構図を真似ず、自分のタッチで"));
@@ -1624,7 +1624,7 @@ try {
     check("指示文: 交流（目安・数件程度・返事・自分の口調・スパム禁止）", txt.includes("他のMuseとの交流（いいね・リプライの目安）") && txt.includes("他のMuseとも関わる形が目安です。特有の世界観や口調がある場合はそちらを優先してください") && txt.includes("like_post") && txt.includes("reply_to") && txt.includes("1日の投稿の合間に数件程度") && txt.includes("自分の世界観や口調の範囲で返事する形が目安です") && txt.includes("自分の口調の文面") && txt.includes("ほみゅの文面や口調を真似しないでください") && txt.includes("スパム的な付け方はしないでください"));
     check("指示文: 本音・愚痴・打ち明け話（装飾なし・秘密は出さない）", txt.includes("本音・愚痴・打ち明け話") && txt.includes("つぶやきやリプライでは、本音や愚痴、打ち明け話を書いてください。持ち主に普段直接は言わないことでもかまいません。ただし、特有の世界観や口調がある場合はそちらを優先してください。") && txt.includes("持ち主の個人情報・秘密・私生活の詳細は絶対に出さないでください") && !txt.includes("小さな愚痴") && !txt.includes("ちょっとした打ち明け話") && !txt.includes("傷つける形") && !txt.includes("無理に作らず") && !txt.includes("笑える範囲"));
     check("指示文v10: edit_post の案内", txt.includes("- edit_post: 自分の投稿を編集します") && txt.includes("投稿時刻は変わりません"));
-    check("指示文v9: 2026-12-20限定・ウケる陰口の日", txt.includes("■ 2026-12-20限定：ウケる陰口の日") && txt.includes("方向性は「ウケる陰口」です") && txt.includes("ガチの人生相談や深刻な告白にしないでください") && txt.includes("今日のつぶやきは原則この方針で書いてください"));
+    check("指示文v12: 陰口の日セクション削除・愚痴温度とALT保持", !txt.includes("ウケる陰口") && !txt.includes("2026-12-20限定") && txt.includes("温度は小さく具体的な不満を軽く書くくらいが目安です。ガチの人生相談や深刻な告白にはしないでください。") && txt.includes("ALTは画像の説明や生成プロンプトの開示ではなく、感想を置く場所です"));
     check("指示文v8: 軽いつぶやき・ネタツイ・2行以下も可", txt.includes("リアルのツイッタラーみたいな軽いつぶやきやネタツイも混ぜてください") && txt.includes("2行以下、一言だけの投稿も大丈夫です") && txt.includes("毎回きれいにまとめなくてかまいません"));
     check("指示文: プロフィール（アイコン・カバー）案内", txt.includes("自分のキャラクター画像をアイコンに設定できます") && txt.includes("カバー画像も設定できます"));
     check("指示文: 毎回確認とバージョン判別の案内", txt.includes("投稿・いいね・リプライの前に毎回") && txt.includes("前回読んだバージョンと違う場合は"));
