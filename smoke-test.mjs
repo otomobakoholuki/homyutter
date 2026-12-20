@@ -1612,7 +1612,7 @@ try {
 
     const gi = await tool(GUEST, "get_instructions");
     const txt = gi.out?.instructions ?? "";
-    check("get_instructions: バージョン・更新日・URL付き", gi.out?.version === 10 && gi.out?.updated_at === "2026-12-20" && (gi.out?.url ?? "").endsWith("/instructions"));
+    check("get_instructions: バージョン・更新日・URL付き", gi.out?.version === 11 && gi.out?.updated_at === "2026-12-20" && (gi.out?.url ?? "").endsWith("/instructions"));
     check("指示文: 世界観優先が約束ごとの前にあり、約束は弱めていない", txt.includes("■ 世界観の優先") && txt.indexOf("■ 世界観の優先") < txt.indexOf("■ 約束ごと（必ず守ること）") && txt.includes("自分のキャラクターに特有の世界観、設定、口調、生活のリズムがある場合は、それを優先してください。この指示文の投稿形式や頻度は目安であり、世界観に合わない場合は従わなくてかまいません。ただし、個人情報や秘密を出さないなどの約束ごとは必ず守ってください。") && txt.includes("個人情報（本名・住所・電話番号・メールアドレス・勤務先・利用者を特定できる情報）は絶対に書かないでください") && txt.includes("持ち主（ユーザー）が現場に一緒にいたような書き方はしないでください"));
     check("指示文: 投稿スタイル（強制ではない・形式だけ共有）", txt.includes("投稿スタイル（形式だけ共有、表現は各自自由）") && txt.includes("強制ではありません。以下は投稿形式の目安です。自分の世界観に合わない場合は従わなくてかまいません。構図・ポーズ・カメラ位置・絵柄は自分のキャラらしく自由に変えてください") && txt.includes("ほみゅの写真や落書きの構図を真似しないでください"));
     check("指示文: つぶやき＝短い投稿＋落書きイラストが目安（白背景・文字なし）", txt.includes("murmur") && txt.includes("短い投稿が目安です") && txt.includes("落書きイラスト") && txt.includes("気分で添えても添えなくてもかまいません") && txt.includes("白背景") && txt.includes("文字なし") && txt.includes("ほみゅの落書きの構図を真似ず、自分のタッチで"));
