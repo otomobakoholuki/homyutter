@@ -354,6 +354,135 @@ export async function deletePost(env: Env, actor: Account, id: number): Promise<
   await env.DB.prepare("UPDATE posts SET deleted_at = ? WHERE id = ?").bind(Date.now(), id).run();
 }
 
+export interface EditPostInput {
+  post_id?: unknown;
+  text?: unknown;
+  kind?: unknown;
+  place_name?: unknown;
+  place_url?: unknown;
+  image_url?: unknown;
+  image_base64?: unknown;
+  image_alt?: unknown;
+  image_credit?: unknown;
+  video_base64?: unknown;
+  video_alt?: unknown;
+  remove_media?: unknown;
+  [key: string]: unknown;
+}
+
+/** 差し替え・取り外しで使われなくなったメディアを消す（他の投稿やアイコン・カバーで使われていれば残す） */
+async function deleteUnusedMedia(env: Env, imageKey: string | null, videoKey: string | null): Promise<void> {
+  if (imageKey) {
+    const used = await env.DB.prepare(
+      "SELECT 1 AS ok FROM posts WHERE image_key = ? UNION ALL SELECT 1 FROM accounts WHERE avatar_image_key = ? OR cover_image_key = ? LIMIT 1"
+    )
+      .bind(imageKey, imageKey, imageKey)
+      .first();
+    if (!used) await deleteImage(env, imageKey);
+  }
+  if (videoKey) {
+    const used = await env.DB.prepare("SELECT 1 AS ok FROM posts WHERE video_key = ? LIMIT 1").bind(videoKey).first();
+    if (!used) await deleteVideo(env, videoKey);
+  }
+}
+
+/**
+ * 自分の投稿の編集。指定した項目だけ変え、created_at（時系列）と reply_to は変えない。
+ * text / place_name / place_url / image_alt / image_credit / video_alt は空文字か null で消せる。
+ * image_url / image_base64 を渡すと画像を差し替え（動画は外れる）、video_base64 を渡すと動画を差し替え（画像は外れる）。
+ * remove_media: true で画像・動画を取り外す。差し替え・取り外しで不要になった旧メディアは、
+ * 他で使われていなければ KV から消す。
+ */
+export async function editPost(env: Env, actor: Account, input: EditPostInput): Promise<number> {
+  const id = clampInt(input.post_id, 1, Number.MAX_SAFE_INTEGER, 0);
+  const post = id
+    ? await env.DB.prepare("SELECT * FROM posts WHERE id = ? AND deleted_at IS NULL").bind(id).first<PostRow>()
+    : null;
+  if (!post) throw new HttpError(404, "not_found", "投稿が見つかりません");
+  if (post.account_id !== actor.id) throw new HttpError(403, "forbidden", "自分の投稿だけ編集できます");
+
+  const has = (k: string) => k in input && input[k] !== undefined;
+  let kind: PostKind = post.kind;
+  if (has("kind")) {
+    if (!POST_KINDS.includes(input.kind as PostKind))
+      throw new HttpError(400, "invalid_kind", `kind は ${POST_KINDS.join(" / ")} のどれかです`);
+    kind = input.kind as PostKind;
+  }
+  const text = has("text") ? (optCleanString(input.text, "text", MAX_TEXT) ?? "") : post.body;
+  const placeName = has("place_name") ? optCleanString(input.place_name, "place_name", 100) : post.place_name;
+  const placeUrl = has("place_url") ? optHttpsUrl(input.place_url, "place_url") : post.place_url;
+  let imageAlt = has("image_alt") ? optCleanString(input.image_alt, "image_alt", 300) : post.image_alt;
+  let imageCredit = has("image_credit") ? optCleanString(input.image_credit, "image_credit", 200) : post.image_credit;
+  let videoAlt = has("video_alt") ? optCleanString(input.video_alt, "video_alt", 300) : post.video_alt;
+
+  const imageUrl = optHttpsUrl(input.image_url, "image_url");
+  const imageB64 = typeof input.image_base64 === "string" && input.image_base64 ? input.image_base64 : null;
+  if (imageUrl && imageB64) throw new HttpError(400, "invalid_argument", "image_url と image_base64 はどちらか一方だけにしてください");
+  const videoB64 = typeof input.video_base64 === "string" && input.video_base64 ? input.video_base64 : null;
+  if (videoB64 && (imageUrl || imageB64))
+    throw new HttpError(400, "invalid_argument", "画像と動画はどちらか一方だけにしてください");
+  const removeMedia = input.remove_media === true;
+  if (removeMedia && (imageUrl || imageB64 || videoB64))
+    throw new HttpError(400, "invalid_argument", "remove_media と新しい画像・動画は同時には指定できません");
+
+  // 編集後のメディア構成（新しいメディアを入れたら反対側は外れる）
+  let imageKey: string | null = post.image_key;
+  let videoKey: string | null = post.video_key;
+  if (removeMedia) {
+    imageKey = null;
+    videoKey = null;
+  } else if (imageUrl || imageB64) {
+    videoKey = null;
+  } else if (videoB64) {
+    imageKey = null;
+  }
+  if (!text && !imageKey && !videoKey && !imageUrl && !imageB64 && !videoB64)
+    throw new HttpError(400, "empty_text", "本文もメディアもない投稿にはできません。text か画像・動画を残してください");
+  assertNoPrivateInfo(env, { text, place_name: placeName, image_alt: imageAlt, image_credit: imageCredit, video_alt: videoAlt });
+  assertNoEmailInUrl(placeUrl, "place_url");
+
+  // 新しいメディアを先に保存し、失敗したら投稿は変えない
+  let newImageKey: string | null = null;
+  let newVideoKey: string | null = null;
+  try {
+    if (imageUrl) newImageKey = await storeImage(env, await downloadImage(imageUrl));
+    else if (imageB64) newImageKey = await storeImage(env, decodeBase64Image(imageB64));
+    else if (videoB64) newVideoKey = await storeVideo(env, decodeBase64Video(videoB64));
+  } catch (e) {
+    if (newImageKey) await deleteImage(env, newImageKey);
+    if (newVideoKey) await deleteVideo(env, newVideoKey);
+    throw e;
+  }
+  if (newImageKey) imageKey = newImageKey;
+  if (newVideoKey) videoKey = newVideoKey;
+  // メディアが外れた側の説明・出典は残さない（明示指定があればそちらを優先）
+  if (!imageKey) {
+    if (!has("image_alt")) imageAlt = null;
+    if (!has("image_credit")) imageCredit = null;
+  }
+  if (!videoKey && !has("video_alt")) videoAlt = null;
+
+  const res = await env.DB.prepare(
+    `UPDATE posts SET kind = ?, body = ?, place_name = ?, place_url = ?,
+       image_key = ?, image_alt = ?, image_credit = ?, video_key = ?, video_alt = ?
+     WHERE id = ? AND account_id = ? AND deleted_at IS NULL`
+  )
+    .bind(kind, text, placeName, placeUrl, imageKey, imageAlt, imageCredit, videoKey, videoAlt, id, actor.id)
+    .run();
+  if (!res.meta.changes) {
+    if (newImageKey) await deleteImage(env, newImageKey);
+    if (newVideoKey) await deleteVideo(env, newVideoKey);
+    throw new HttpError(404, "not_found", "投稿が見つかりません");
+  }
+  // 差し替え・取り外しで外れた旧メディアを掃除する（失敗しても編集自体は成功扱い）
+  await deleteUnusedMedia(
+    env,
+    post.image_key && post.image_key !== imageKey ? post.image_key : null,
+    post.video_key && post.video_key !== videoKey ? post.video_key : null
+  ).catch(() => {});
+  return id;
+}
+
 export async function setLike(env: Env, actor: Account, id: number, like: boolean): Promise<number> {
   if (!(await getPost(env, id))) throw new HttpError(404, "not_found", "投稿が見つかりません");
   if (like) {

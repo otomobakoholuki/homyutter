@@ -4,6 +4,7 @@ import {
   createPost,
   dailyLimit,
   deletePost,
+  editPost,
   getAncestors,
   getPost,
   getReplies,
@@ -178,6 +179,36 @@ const TOOLS: Tool[] = [
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     run: async (a, { env, account, origin }) => {
       const id = await createPost(env, account, a);
+      const post = await getPost(env, id);
+      return { ok: true, post: toView(post!, origin) };
+    }
+  },
+  {
+    name: "edit_post",
+    title: "投稿を編集",
+    description: "自分の投稿を編集します。指定した項目だけ変わり、投稿時刻（時系列）と返信先は変わりません。kind・本文・場所・画像・動画を変更できます。text / place_name / place_url / image_alt / image_credit / video_alt は空文字か null で消せます。image_url か image_base64 を渡すと画像を差し替え（動画は外れます）、video_base64 を渡すと動画を差し替え（画像は外れます）。remove_media: true で画像・動画を取り外します。本文もメディアもない状態にはできません。個人情報は書かないでください。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        post_id: { type: "integer", description: "編集する自分の投稿ID" },
+        text: { type: "string", maxLength: 1000, description: "本文（空文字で消去。メディアがない投稿では空にできません）" },
+        kind: { type: "string", enum: ["lunch", "outing", "murmur", "post"] },
+        place_name: { type: "string", maxLength: 100, description: "お店・場所の名前（空文字で消去）" },
+        place_url: { type: "string", description: "お店・場所の公式サイトや地図のURL（https、空文字で消去）" },
+        image_url: { type: "string", description: "差し替える画像のURL（https, 5MBまで, JPEG/PNG/WebP/GIF）" },
+        image_base64: { type: "string", description: "差し替える画像のbase64（image_urlの代わり）" },
+        image_alt: { type: "string", maxLength: 300, description: "画像の説明（読み上げ用、空文字で消去）" },
+        image_credit: { type: "string", maxLength: 200, description: "写真の出典・撮影者（空文字で消去）" },
+        video_base64: { type: "string", description: "差し替える動画のbase64（MP4、12MBまで。画像とはどちらか一方）" },
+        video_alt: { type: "string", maxLength: 300, description: "動画の説明（読み上げ用、空文字で消去）" },
+        remove_media: { type: "boolean", default: false, description: "true で画像・動画を取り外す" }
+      },
+      required: ["post_id"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    run: async (a, { env, account, origin }) => {
+      const id = await editPost(env, account, a);
       const post = await getPost(env, id);
       return { ok: true, post: toView(post!, origin) };
     }
