@@ -246,7 +246,7 @@ button.navlink{border:0;background:none;font:inherit;cursor:pointer;text-align:l
 .lb-x svg{width:20px;height:20px}
 .lb-img{flex:1;min-width:0;display:grid;place-items:center;position:relative}
 .lb-img .altpanel{border-radius:0;max-height:60%;overflow-y:auto}
-.lb-img img{max-width:100%;max-height:100%;object-fit:contain;object-position:center}
+.lb-img img{max-width:100%;max-height:100%;object-fit:contain;object-position:center;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .lb-panel{flex:0 0 380px;width:380px;background:var(--card);color:var(--fg);overflow-y:auto;padding:14px 16px 32px}
 .lb-panel .meta{align-items:center}
 .lb-panel .meta .time{margin-left:auto}
@@ -557,7 +557,11 @@ export const LIGHTBOX_JS = `
     lb = s;
 
     var curImg = null;
+    // ピンチズーム状態（X モバイル式）。scale 1・translate 0 が通常表示
+    var zoomS = 1, zoomTx = 0, zoomTy = 0;
+    var ZOOM_MAX = 4;
     function render(cur){
+      zoomS = 1; zoomTx = 0; zoomTy = 0;
       var art = cur.closest('article.post');
       var main = art ? art.querySelector('.main') : null;
       curId = postIdOf(cur);
@@ -661,6 +665,7 @@ export const LIGHTBOX_JS = `
     }
     function clearImgAnim(){
       if (!curImg) return;
+      if (zoomS > 1) { applyZoom(false); return; }
       curImg.style.transition = ''; curImg.style.transform = ''; curImg.style.borderRadius = '';
     }
     // 開く: サムネイル位置・サイズから拡大し、背景は徐々に暗転、UI はフェードイン
@@ -706,6 +711,7 @@ export const LIGHTBOX_JS = `
       ov.style.transition = 'background ' + ANIM_MS + 'ms ease-out';
       uiEls().forEach(function(el){ el.style.transition = 'opacity 180ms ease-out'; });
       setBg(0); setUi(0);
+      zoomS = 1; zoomTx = 0; zoomTy = 0;
       curImg.style.transition = 'transform ' + ANIM_MS + 'ms ' + EASE + ',border-radius ' + ANIM_MS + 'ms ease-out';
       curImg.style.transform = flipTransform(r);
       curImg.style.borderRadius = '16px';
@@ -753,6 +759,9 @@ export const LIGHTBOX_JS = `
     // タッチ: 横スワイプで前/次。縦ドラッグは画像が指に追従して移動・縮小し背景の暗転が薄れる。
     // 閾値超で離すと閉じ、未満ならビューア位置へスナップバック（マウスドラッグでは切り替えない）
     var sx = 0, sy = 0, tracking = false, dragMode = '';
+    var touchT0 = 0, panTx0 = 0, panTy0 = 0;
+    var pinch = null; // {d0,mx,my,s0,tx0,ty0,cx,cy} ピンチ開始時の指間距離・中点・ズーム状態・画像中心
+    var lastTap = null; // {t,x,y} ダブルタップ判定用
     function snapBack(){
       if (!curImg) return;
       ov.style.transition = 'background 220ms ease-out';
@@ -767,15 +776,92 @@ export const LIGHTBOX_JS = `
         clearImgAnim();
       }, 240);
     }
+    function clampZoomPan(){
+      if (zoomS <= 1) return;
+      var wrap = imgWrap.getBoundingClientRect();
+      var f = finalRect();
+      var maxTx = Math.max(0, (f.width * zoomS - wrap.width) / 2);
+      var maxTy = Math.max(0, (f.height * zoomS - wrap.height) / 2);
+      zoomTx = Math.max(-maxTx, Math.min(maxTx, zoomTx));
+      zoomTy = Math.max(-maxTy, Math.min(maxTy, zoomTy));
+    }
+    function applyZoom(animate){
+      if (!curImg) return;
+      curImg.style.transition = animate && !reducedMotion ? 'transform 220ms ' + EASE : 'none';
+      curImg.style.transform = 'translate(' + zoomTx + 'px,' + zoomTy + 'px) scale(' + zoomS + ')';
+      curImg.style.borderRadius = '0px';
+    }
+    function resetZoom(animate){
+      zoomS = 1; zoomTx = 0; zoomTy = 0;
+      if (!curImg) return;
+      if (animate && !reducedMotion) { applyZoom(true); setTimeout(clearImgAnim, 240); }
+      else clearImgAnim();
+    }
+    function toggleZoomAt(x, y){
+      if (zoomS > 1) { resetZoom(true); return; }
+      var wrap = imgWrap.getBoundingClientRect();
+      zoomS = 2.5;
+      zoomTx = (1 - zoomS) * (x - (wrap.left + wrap.width / 2));
+      zoomTy = (1 - zoomS) * (y - (wrap.top + wrap.height / 2));
+      clampZoomPan();
+      applyZoom(true);
+    }
+    function touchExcluded(t){
+      return !!(t && t.closest && t.closest('.lb-panel,.lb-menu,.altpanel,.lb-mbar,.altbtn,.lb-nav,.lb-back,.lb-more,.lb-x,.lb-panel-toggle'));
+    }
+    // iOS Safari のページ全体ピンチズームを止める（ビューア内ズームは touch 側で処理）
+    ov.addEventListener('gesturestart', function(ev){ ev.preventDefault(); });
     ov.addEventListener('touchstart', function(ev){
-      var t = ev.target;
-      tracking = ev.touches.length === 1 && !(t && t.closest && t.closest('.lb-panel,.lb-menu,.altpanel,.lb-mbar'));
+      if (touchExcluded(ev.target)) { tracking = false; return; }
+      if (ev.touches.length === 2) {
+        // ピンチ開始: 進行中のスワイプ/縦ドラッグは打ち切ってズームへ引き継ぐ
+        if (dragMode === 'v') { setBg(1); setUi(1); }
+        tracking = false; dragMode = '';
+        var a = ev.touches[0], b = ev.touches[1];
+        var wrap = imgWrap.getBoundingClientRect();
+        pinch = { d0: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1,
+          mx: (a.clientX + b.clientX) / 2, my: (a.clientY + b.clientY) / 2,
+          s0: zoomS, tx0: zoomTx, ty0: zoomTy,
+          cx: wrap.left + wrap.width / 2, cy: wrap.top + wrap.height / 2 };
+        lastTap = null;
+        return;
+      }
+      tracking = ev.touches.length === 1;
       dragMode = '';
-      if (tracking) { sx = ev.touches[0].clientX; sy = ev.touches[0].clientY; }
+      if (tracking) {
+        sx = ev.touches[0].clientX; sy = ev.touches[0].clientY;
+        touchT0 = Date.now(); panTx0 = zoomTx; panTy0 = zoomTy;
+      }
     }, {passive:true});
     ov.addEventListener('touchmove', function(ev){
+      if (pinch && ev.touches.length >= 2) {
+        ev.preventDefault();
+        var a = ev.touches[0], b = ev.touches[1];
+        var d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1;
+        var mx = (a.clientX + b.clientX) / 2, my = (a.clientY + b.clientY) / 2;
+        var ns = Math.max(0.8, Math.min(ZOOM_MAX, pinch.s0 * d / pinch.d0));
+        // ピンチ中心の下にある画像の点を中心の下に保つ（focal point）
+        var qx = (pinch.mx - pinch.cx - pinch.tx0) / pinch.s0;
+        var qy = (pinch.my - pinch.cy - pinch.ty0) / pinch.s0;
+        zoomS = ns;
+        zoomTx = (mx - pinch.cx) - ns * qx;
+        zoomTy = (my - pinch.cy) - ns * qy;
+        clampZoomPan();
+        applyZoom(false);
+        return;
+      }
       if (!tracking || ev.touches.length !== 1) return;
       var dx = ev.touches[0].clientX - sx, dy = ev.touches[0].clientY - sy;
+      if (zoomS > 1) {
+        // 拡大中は1本指パン。前/次スワイプ・縦スワイプ閉じるは発動させない
+        if (!dragMode && Math.max(Math.abs(dx), Math.abs(dy)) < 4) return;
+        dragMode = 'pan';
+        ev.preventDefault();
+        zoomTx = panTx0 + dx; zoomTy = panTy0 + dy;
+        clampZoomPan();
+        applyZoom(false);
+        return;
+      }
       if (!dragMode) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) < 12) return;
         dragMode = Math.abs(dy) > Math.abs(dx) ? 'v' : 'h';
@@ -793,21 +879,45 @@ export const LIGHTBOX_JS = `
       setUi(Math.max(0, 1 - ady / 160));
     }, {passive:false});
     ov.addEventListener('touchend', function(ev){
+      if (pinch) {
+        if (ev.touches.length < 2) {
+          pinch = null;
+          tracking = false; dragMode = '';
+          // 1倍以下まで縮めたら中央へスナップバックして通常スワイプに戻る
+          if (zoomS <= 1.02) resetZoom(true);
+          else { clampZoomPan(); applyZoom(true); }
+        }
+        return;
+      }
       if (!tracking) return;
       tracking = false;
       var dx = ev.changedTouches[0].clientX - sx, dy = ev.changedTouches[0].clientY - sy;
+      if (dragMode === 'pan') { dragMode = ''; return; }
       if (dragMode === 'v') {
         if (Math.abs(dy) > 90 && Math.abs(dy) > Math.abs(dx)) closeLb();
         else if (!reducedMotion) snapBack();
         return;
       }
+      // ダブルタップで拡大/等倍（移動の小さい短いタップ2回。単発タップは何もしない）
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 10 && Date.now() - touchT0 < 300) {
+        var now = Date.now();
+        var txp = ev.changedTouches[0].clientX, typ = ev.changedTouches[0].clientY;
+        if (lastTap && now - lastTap.t < 350 && Math.hypot(txp - lastTap.x, typ - lastTap.y) < 48) {
+          lastTap = null;
+          toggleZoomAt(txp, typ);
+        } else lastTap = { t: now, x: txp, y: typ };
+        return;
+      }
+      lastTap = null;
       if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) nav(dx < 0 ? 1 : -1);
       else if (Math.abs(dy) > 90 && Math.abs(dy) > Math.abs(dx)) closeLb();
     }, {passive:true});
     ov.addEventListener('touchcancel', function(){
+      if (pinch) { pinch = null; if (zoomS <= 1.02) resetZoom(true); }
       if (!tracking) return;
       tracking = false;
       if (dragMode === 'v' && !reducedMotion) snapBack();
+      dragMode = '';
     }, {passive:true});
     (isMobile() ? back : x).focus();
   }
@@ -1112,7 +1222,7 @@ ${noindex ? '<meta name="robots" content="noindex,nofollow">' : ""}
 <script src="/theme.js?v=2"></script>
 <link rel="icon" href="/logo.png" type="image/png">
 <link rel="apple-touch-icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=17">
+<link rel="stylesheet" href="/style.css?v=18">
 <link rel="alternate" type="application/atom+xml" title="${site}" href="/feed.xml">
 </head>
 <body>
@@ -1131,7 +1241,7 @@ ${opts.body}
 </div>
 </div>
 ${nav.bar}
-<script src="/app.js?v=10" defer></script>
+<script src="/app.js?v=11" defer></script>
 ${opts.myProfileScript ? '<script src="/profile.js?v=1" defer></script>\n' : ""}
 </body>
 </html>`;

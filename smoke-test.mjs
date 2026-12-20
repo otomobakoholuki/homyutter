@@ -703,7 +703,7 @@ try {
     !/\.tabbar\{[^}]*backdrop-filter/.test(css) &&
     css.includes("main{padding-bottom:calc(58px + env(safe-area-inset-bottom))}") &&
     css.includes("footer.site{padding-bottom:calc(40px + 58px + env(safe-area-inset-bottom))}"));
-  check("viewport-fit=cover と style.css?v=17 / app.js?v=10", home.includes('content="width=device-width,initial-scale=1,viewport-fit=cover"') && home.includes('/style.css?v=17') && home.includes('/app.js?v=10') && !home.includes('/style.css?v=16') && !home.includes('/app.js?v=9'));
+  check("viewport-fit=cover と style.css?v=18 / app.js?v=11", home.includes('content="width=device-width,initial-scale=1,viewport-fit=cover"') && home.includes('/style.css?v=18') && home.includes('/app.js?v=11') && !home.includes('/style.css?v=17') && !home.includes('/app.js?v=10'));
   check("app.js: ライトボックスにも ALT ボタン（alt があるときだけ）", /var altText = [^;]*getAttribute\('alt'\)[^;]*;\s*if\(altText\)\{[\s\S]*?lab\.className = 'altbtn';[\s\S]*?setAttribute\('aria-expanded', 'false'\)[\s\S]*?setAttribute\('aria-label', '画像の説明を表示'\)[\s\S]*?lap\.className = 'altpanel'; lap\.hidden = true;[\s\S]*?lap\.textContent = altText;[\s\S]*?imgWrap\.appendChild\(lab\); imgWrap\.appendChild\(lap\);/.test(appJs));
   check("app.js: 黒背景・画像のクリックでは閉じない（imgWrap/img にクリックで閉じる処理なし）",
     !appJs.includes("ev.target === imgWrap") && !/imgWrap\.addEventListener\('click'/.test(appJs) && !/img\.addEventListener\('click'/.test(appJs));
@@ -797,6 +797,26 @@ try {
     css.includes(".lb-back,.lb-more,.lb-mbar{display:none}") && css.includes(".lb-pills .act{") && css.includes(".lb-replypill{display:block;") &&
     !css.includes(".lb{flex-direction:column;overflow-y:auto}"));
   check("style.css: パネルを閉じると画像全幅（トグル・次へも右端へ）", css.includes(".lb.nopanel .lb-next,.lb.nopanel .lb-panel-toggle{right:12px}"));
+  check("ビューア: ピンチズーム（2本指・focal point維持・最大4倍・ページズーム抑止）",
+    appJs.includes("ev.touches.length === 2") && appJs.includes("pinch.s0 * d / pinch.d0") &&
+    appJs.includes("var ZOOM_MAX = 4;") && appJs.includes("Math.min(ZOOM_MAX") &&
+    appJs.includes("var qx = (pinch.mx - pinch.cx - pinch.tx0) / pinch.s0;") &&
+    appJs.includes("zoomTx = (mx - pinch.cx) - ns * qx;") &&
+    appJs.includes("addEventListener('gesturestart'") &&
+    css.includes(".lb-img img{max-width:100%;max-height:100%;object-fit:contain;object-position:center;touch-action:none;"));
+  check("ビューア: 拡大中は1本指パン（前/次・閉じるスワイプを誤発動させない）＋パン範囲クランプ",
+    appJs.includes("if (zoomS > 1) {") && appJs.includes("dragMode = 'pan';") &&
+    appJs.includes("if (dragMode === 'pan') { dragMode = ''; return; }") &&
+    appJs.includes("function clampZoomPan()") && appJs.includes("(f.width * zoomS - wrap.width) / 2") &&
+    appJs.indexOf("dragMode = 'pan';") < appJs.indexOf("nav(dx < 0 ? 1 : -1)"));
+  check("ビューア: 1倍以下でスナップバック・画像切替でズームリセット・ダブルタップ拡大",
+    appJs.includes("if (zoomS <= 1.02) resetZoom(true);") &&
+    appJs.includes("function resetZoom(animate)") &&
+    /function render\(cur\)\{\s*zoomS = 1; zoomTx = 0; zoomTy = 0;/.test(appJs) &&
+    appJs.includes("function toggleZoomAt(x, y)") && appJs.includes("toggleZoomAt(txp, typ);"));
+  check("ビューア: 閉じるFLIPとズームが競合しない（ズーム状態を戻してから補間・後片付けで消さない）",
+    appJs.includes("if (zoomS > 1) { applyZoom(false); return; }") &&
+    /zoomS = 1; zoomTx = 0; zoomTy = 0;\s*curImg\.style\.transition = 'transform ' \+ ANIM_MS/.test(appJs));
   let appParses = true;
   try { new Function(appJs); } catch (e) { appParses = String(e); }
   check("/app.js が JavaScript として構文解析できる", appParses === true, String(appParses));
@@ -984,7 +1004,7 @@ try {
     check("/admin にアカウント一覧と投稿削除の欄", page.includes('id="list"') && page.includes('id="del-form"'));
     check("/admin に外部リソースなし（http(s):// の src/href なし）・インラインスクリプトなし", !/(src|href)="https?:/i.test(page) && !/<script(?![^>]*\bsrc=)[^>]*>/i.test(page) && !/\son[a-z]+="/i.test(page));
     check("/admin にトークンらしき文字列が埋め込まれていない", !/hmy_[A-Za-z0-9_-]{16,}/.test(page));
-    check("/admin はダークモード対応のテーマ変数とスタイルを使う", page.includes("/style.css?v=17") && page.includes("var(--card)") && !page.includes("var(--accent)"));
+    check("/admin はダークモード対応のテーマ変数とスタイルを使う", page.includes("/style.css?v=18") && page.includes("var(--card)") && !page.includes("var(--accent)"));
     const js = await (await req("/admin.js")).text();
     let parses = true;
     try { new Function(js); } catch (e) { parses = String(e); }
