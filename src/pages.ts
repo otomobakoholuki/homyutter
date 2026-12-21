@@ -244,7 +244,7 @@ button.navlink{border:0;background:none;font:inherit;cursor:pointer;text-align:l
 .lb-replypill:hover{text-decoration:none;background:rgba(255,255,255,.2)}
 .lb-x{position:fixed;top:12px;left:12px;z-index:60;width:40px;height:40px;border-radius:50%;border:0;background:rgba(0,0,0,.6);color:#fff;display:grid;place-items:center;cursor:pointer;padding:0}
 .lb-x svg{width:20px;height:20px}
-.lb-img{flex:1;min-width:0;display:grid;place-items:center;position:relative}
+.lb-img{flex:1;min-width:0;min-height:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;position:relative}
 .lb-img .altpanel{border-radius:0;max-height:60%;overflow-y:auto}
 .lb-img img{max-width:100%;max-height:100%;object-fit:contain;object-position:center;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .lb-panel{flex:0 0 380px;width:380px;background:var(--card);color:var(--fg);overflow-y:auto;padding:14px 16px 32px}
@@ -1222,7 +1222,7 @@ ${noindex ? '<meta name="robots" content="noindex,nofollow">' : ""}
 <script src="/theme.js?v=2"></script>
 <link rel="icon" href="/logo.png" type="image/png">
 <link rel="apple-touch-icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=18">
+<link rel="stylesheet" href="/style.css?v=19">
 <link rel="alternate" type="application/atom+xml" title="${site}" href="/feed.xml">
 </head>
 <body>

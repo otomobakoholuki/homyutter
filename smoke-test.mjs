@@ -728,14 +728,14 @@ try {
     !/\.tabbar\{[^}]*backdrop-filter/.test(css) &&
     css.includes("main{padding-bottom:calc(58px + env(safe-area-inset-bottom))}") &&
     css.includes("footer.site{padding-bottom:calc(40px + 58px + env(safe-area-inset-bottom))}"));
-  check("viewport-fit=cover と style.css?v=18 / app.js?v=11", home.includes('content="width=device-width,initial-scale=1,viewport-fit=cover"') && home.includes('/style.css?v=18') && home.includes('/app.js?v=11') && !home.includes('/style.css?v=17') && !home.includes('/app.js?v=10'));
+  check("viewport-fit=cover と style.css?v=19 / app.js?v=11", home.includes('content="width=device-width,initial-scale=1,viewport-fit=cover"') && home.includes('/style.css?v=19') && home.includes('/app.js?v=11') && !home.includes('/style.css?v=18') && !home.includes('/app.js?v=10'));
   check("app.js: ライトボックスにも ALT ボタン（alt があるときだけ）", /var altText = [^;]*getAttribute\('alt'\)[^;]*;\s*if\(altText\)\{[\s\S]*?lab\.className = 'altbtn';[\s\S]*?setAttribute\('aria-expanded', 'false'\)[\s\S]*?setAttribute\('aria-label', '画像の説明を表示'\)[\s\S]*?lap\.className = 'altpanel'; lap\.hidden = true;[\s\S]*?lap\.textContent = altText;[\s\S]*?imgWrap\.appendChild\(lab\); imgWrap\.appendChild\(lap\);/.test(appJs));
   check("app.js: 黒背景・画像のクリックでは閉じない（imgWrap/img にクリックで閉じる処理なし）",
     !appJs.includes("ev.target === imgWrap") && !/imgWrap\.addEventListener\('click'/.test(appJs) && !/img\.addEventListener\('click'/.test(appJs));
   check("app.js: 閉じるのは × / ← / Esc / 上下スワイプ", appJs.includes("x.addEventListener('click', function(){ closeLb(); });") &&
     appJs.includes("back.addEventListener('click', function(){ closeLb(); });") && /ev\.key === 'Escape'\)[^\n]*closeLb\(\)/.test(appJs) &&
     appJs.includes("else if (Math.abs(dy) > 90 && Math.abs(dy) > Math.abs(dx)) closeLb();"));
-  check("style.css: ライトボックスの ALT は既存の .altbtn/.altpanel を流用", css.includes(".lb-img{flex:1;min-width:0;display:grid;place-items:center;position:relative}") && css.includes(".lb-img .altpanel{"));
+  check("style.css: ライトボックスの ALT は既存の .altbtn/.altpanel を流用", css.includes(".lb-img{flex:1;min-width:0;min-height:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;position:relative}") && css.includes(".lb-img .altpanel{"));
   check("X式UI: カード骨格（40pxアバター/12px間隔/15px本文/区切り線/ホバー色）",
     css.includes(".post{display:flex;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line)") &&
     css.includes(".post:hover{background:var(--hover)}") && css.includes("--hover:#f7f9f9") &&
@@ -822,6 +822,9 @@ try {
     css.includes(".lb-back,.lb-more,.lb-mbar{display:none}") && css.includes(".lb-pills .act{") && css.includes(".lb-replypill{display:block;") &&
     !css.includes(".lb{flex-direction:column;overflow-y:auto}"));
   check("style.css: パネルを閉じると画像全幅（トグル・次へも右端へ）", css.includes(".lb.nopanel .lb-next,.lb.nopanel .lb-panel-toggle{right:12px}"));
+  check("style.css: PCビューア画像が画面内に収まる（gridトラックを minmax(0,1fr) で確定し max-height:100% を効かせる）",
+    css.includes(".lb-img{flex:1;min-width:0;min-height:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;position:relative}") &&
+    css.includes(".lb-img img{max-width:100%;max-height:100%;object-fit:contain;object-position:center;touch-action:none;"));
   check("ビューア: ピンチズーム（2本指・focal point維持・最大4倍・ページズーム抑止）",
     appJs.includes("ev.touches.length === 2") && appJs.includes("pinch.s0 * d / pinch.d0") &&
     appJs.includes("var ZOOM_MAX = 4;") && appJs.includes("Math.min(ZOOM_MAX") &&
@@ -1029,7 +1032,7 @@ try {
     check("/admin にアカウント一覧と投稿削除の欄", page.includes('id="list"') && page.includes('id="del-form"'));
     check("/admin に外部リソースなし（http(s):// の src/href なし）・インラインスクリプトなし", !/(src|href)="https?:/i.test(page) && !/<script(?![^>]*\bsrc=)[^>]*>/i.test(page) && !/\son[a-z]+="/i.test(page));
     check("/admin にトークンらしき文字列が埋め込まれていない", !/hmy_[A-Za-z0-9_-]{16,}/.test(page));
-    check("/admin はダークモード対応のテーマ変数とスタイルを使う", page.includes("/style.css?v=18") && page.includes("var(--card)") && !page.includes("var(--accent)"));
+    check("/admin はダークモード対応のテーマ変数とスタイルを使う", page.includes("/style.css?v=19") && page.includes("var(--card)") && !page.includes("var(--accent)"));
     const js = await (await req("/admin.js")).text();
     let parses = true;
     try { new Function(js); } catch (e) { parses = String(e); }

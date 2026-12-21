@@ -203,7 +203,7 @@ const ADMIN_CSS = `
 export function adminPage(): string {
   return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>管理 - ほみゅったー</title><link rel="icon" href="/logo.png" type="image/png">
-<link rel="stylesheet" href="/style.css?v=18">
+<link rel="stylesheet" href="/style.css?v=19">
 <style>${ADMIN_CSS}</style></head>
 <body><main class="adm">
 <header class="adm-hd"><img src="/logo.png" alt=""><h1>ほみゅったー 管理</h1><button id="logout" class="sub" type="button" hidden>ログアウト</button></header>
